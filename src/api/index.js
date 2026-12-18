@@ -35,6 +35,13 @@ export const api = {
     setToken(null)
   },
 
+  // 通用文件上传（图片/附件）：返回 fileId/downloadUrl/viewUrl/accessUrl
+  async uploadFile(file) {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await request.post('/files/upload', form, { timeout: 120000 })
+    return res.data
+  },
   // ===== 文件夹 =====
   async folderTree() {
     const res = await request.get('/folders/tree')

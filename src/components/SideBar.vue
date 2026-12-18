@@ -256,16 +256,16 @@ function onCompactNav(key) {
 .sidebar.full { width: 198px; }
 .sidebar.compact { width: 56px; align-items: center; position: relative; z-index: 20; }
 
-.user-area { display: flex; align-items: center; justify-content: center; padding: 22px 14px 14px; }
+.user-area { display: flex; align-items: center; justify-content: center; padding: 20px 14px 16px; }
 .avatar {
-  width: 48px; height: 48px; border-radius: 50%; flex: none; overflow: hidden;
+  width: 64px; height: 64px; border-radius: 50%; flex: none; overflow: hidden;
   border: 2px solid #fff;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   transition: box-shadow 0.15s;
 }
 .avatar:hover { box-shadow: 0 3px 14px rgba(0, 0, 0, 0.18); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.avatar.small { width: 34px; height: 34px; margin-top: 16px; border-width: 1px; }
+.avatar.small { width: 38px; height: 38px; margin-top: 16px; border-width: 1px; }
 
 .new-btn {
   display: flex; align-items: center; justify-content: center; gap: 5px;

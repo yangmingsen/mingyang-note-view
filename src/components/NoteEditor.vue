@@ -1,6 +1,8 @@
 <script setup>
-import { ref, watch, nextTick, computed } from 'vue'
+import { ref, watch, nextTick, computed, onMounted, onUnmounted } from 'vue'
 import Icon from './Icon.vue'
+import ColorPickerPopover from './ColorPickerPopover.vue'
+import { api } from '@/api'
 import { state, formatDate, showToast } from '@/utils/app'
 
 const emit = defineEmits([
@@ -17,15 +19,58 @@ const origin = window.location.origin
 const fontColor = ref('#e64545')
 const highlightColor = ref('#fff3a8')
 
+// 工具栏浮层：'' | 'fore'（文字颜色） | 'back'（高亮） | 'insert'（插入菜单）
+const activePopover = ref('')
+const showTableGrid = ref(false)
+const GRID_SIZE = 8
+const tableHover = ref({ r: 0, c: 0 })
+const gridCells = Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, i) => ({
+  k: i,
+  r: Math.floor(i / GRID_SIZE) + 1,
+  c: (i % GRID_SIZE) + 1,
+}))
+
+// 单文件大小上限与后端保持一致（20MB）
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
 const currentNote = computed(() => state.currentNote)
+
+/* ===== 选区记忆：点击工具栏/弹层后仍能把内容插到原来的光标位置 ===== */
+let savedRange = null
 
 watch(() => currentNote.value?.id, async () => {
   await nextTick()
+  savedRange = null
+  activePopover.value = ''
+  showTableGrid.value = false
   titleText.value = currentNote.value?.title || ''
   if (editorRef.value) {
     editorRef.value.innerHTML = currentNote.value?.content || ''
   }
 }, { immediate: true })
+
+function saveSelection() {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount || !editorRef.value) return
+  const range = sel.getRangeAt(0)
+  if (editorRef.value.contains(range.commonAncestorContainer)) {
+    savedRange = range.cloneRange()
+  }
+}
+
+function restoreSelection() {
+  if (!editorRef.value) return
+  editorRef.value.focus()
+  if (savedRange) {
+    try {
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(savedRange)
+    } catch {
+      /* 选区失效时忽略，直接在当前光标处插入 */
+    }
+  }
+}
 
 function onInput() {
   emit('content-change', {
@@ -35,9 +80,10 @@ function onInput() {
 }
 
 function exec(cmd, value = null) {
-  editorRef.value?.focus()
+  restoreSelection()
   document.execCommand('styleWithCSS', false, true)
   document.execCommand(cmd, false, value)
+  saveSelection()
   onInput()
 }
 
@@ -45,37 +91,193 @@ function formatBlock(tag) {
   exec('formatBlock', tag)
 }
 
+function togglePopover(name) {
+  saveSelection()
+  activePopover.value = activePopover.value === name ? '' : name
+  if (name === 'insert') showTableGrid.value = false
+  tableHover.value = { r: 0, c: 0 }
+}
+
+function closePopover() {
+  activePopover.value = ''
+  showTableGrid.value = false
+}
+
+/* ===== 文字颜色 / 高亮：仿有道云取色面板 ===== */
+function applyForeColor(color) {
+  fontColor.value = color
+  closePopover()
+  exec('foreColor', color)
+}
+
+function applyBackColor(color) {
+  highlightColor.value = color
+  closePopover()
+  restoreSelection()
+  document.execCommand('styleWithCSS', false, true)
+  const cmd = document.queryCommandSupported('hiliteColor') ? 'hiliteColor' : 'backColor'
+  document.execCommand(cmd, false, color)
+  saveSelection()
+  onInput()
+}
+
+/* ===== 插入类功能 ===== */
+function escapeHtml(str = '') {
+  return String(str).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]))
+}
+
+function insertHtml(html) {
+  restoreSelection()
+  document.execCommand('styleWithCSS', false, false)
+  document.execCommand('insertHTML', false, html)
+  saveSelection()
+  onInput()
+}
+
 function insertLink() {
+  closePopover()
   const url = window.prompt('请输入链接地址', 'https://')
   if (url) exec('createLink', url)
 }
 
-function insertImage() {
+// 弹出系统文件选择框（先记住光标位置，避免选完文件后插入位置丢失）
+function pickFile(accept, onPicked) {
+  saveSelection()
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = 'image/*'
+  if (accept) input.accept = accept
   input.onchange = () => {
     const file = input.files?.[0]
-    if (!file) return
-    if (file.size > 3 * 1024 * 1024) {
-      showToast('图片大小不能超过 3MB', 'error')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => exec('insertImage', reader.result)
-    reader.readAsDataURL(file)
+    if (file) onPicked(file)
   }
   input.click()
 }
 
-function setFontColor(e) {
-  exec('foreColor', fontColor.value)
-  e.target.blur()
+// 插入图片：先上传到后端文件服务器（storage-sdk），正文只保存 /api/files/{fileId}
+function insertImage() {
+  closePopover()
+  pickFile('image/*', (file) => uploadAndInsertImage(file))
 }
 
-function setHighlight(e) {
-  exec('hiliteColor', highlightColor.value)
-  e.target.blur()
+async function uploadAndInsertImage(file) {
+  if (!file.type || !file.type.startsWith('image/')) {
+    showToast('请选择图片文件', 'error')
+    return
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    showToast('图片大小不能超过 20MB', 'error')
+    return
+  }
+  showToast('图片上传中…')
+  try {
+    const res = await api.uploadFile(file)
+    const src = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+    const alt = escapeHtml((file.name || 'image').replace(/\.[^.]+$/, ''))
+    insertHtml(`<img src="${src}" alt="${alt}" />`)
+    showToast('图片已插入')
+  } catch (e) {
+    showToast('图片上传失败：' + (e.message || '未知错误'), 'error')
+  }
+}
+
+// Ctrl+V 粘贴图片（截图/复制的图片文件）：拦截后上传文件服务器再插入
+function onPaste(e) {
+  const items = e.clipboardData?.items
+  if (!items) return
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) {
+        e.preventDefault()
+        saveSelection()
+        uploadAndInsertImage(file)
+        return
+      }
+    }
+  }
+}
+
+function insertTable(rows, cols) {
+  let html = '<table class="note-table"><tbody>'
+  for (let r = 0; r < rows; r++) {
+    html += '<tr>'
+    for (let c = 0; c < cols; c++) html += '<td><br></td>'
+    html += '</tr>'
+  }
+  html += '</tbody></table><p><br></p>'
+  closePopover()
+  insertHtml(html)
+}
+
+function insertCodeBlock() {
+  closePopover()
+  insertHtml('<pre><code>在此输入代码</code></pre><p><br></p>')
+}
+
+function insertHr() {
+  closePopover()
+  exec('insertHorizontalRule')
+}
+
+function insertBlockquote() {
+  closePopover()
+  exec('formatBlock', 'blockquote')
+}
+
+// 目录：扫描正文中的 h1~h3 生成锚点目录
+function insertToc() {
+  closePopover()
+  const root = editorRef.value
+  if (!root) return
+  const headings = [...root.querySelectorAll('h1, h2, h3')]
+  if (!headings.length) {
+    showToast('正文还没有标题，先添加标题后再插入目录', 'error')
+    return
+  }
+  const stamp = Date.now().toString(36)
+  let html = '<div class="note-toc" contenteditable="false"><div class="note-toc-title">目录</div><ul>'
+  headings.forEach((h, i) => {
+    const id = `note-toc-${stamp}-${i + 1}`
+    h.id = id
+    const level = Number(h.tagName.slice(1))
+    const text = escapeHtml((h.textContent || '').trim() || '未命名标题')
+    html += `<li class="toc-l${level}" style="margin-left:${(level - 1) * 14}px"><a href="#${id}">${text}</a></li>`
+  })
+  html += '</ul></div><p><br></p>'
+  insertHtml(html)
+}
+
+// 目录锚点点击：平滑滚动到对应标题
+function onEditorClick(e) {
+  const link = e.target?.closest?.('a[href^="#"]')
+  if (!link || !editorRef.value) return
+  e.preventDefault()
+  const id = link.getAttribute('href').slice(1)
+  const target = id ? editorRef.value.querySelector(`#${CSS.escape(id)}`) : null
+  target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+// 附件：上传到文件服务器后插入下载链接
+function insertAttachment() {
+  closePopover()
+  pickFile('', async (file) => {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast('附件大小不能超过 20MB', 'error')
+      return
+    }
+    showToast('附件上传中…')
+    try {
+      const res = await api.uploadFile(file)
+      const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+      const name = escapeHtml(file.name || '附件')
+      insertHtml(`<p><a class="note-attachment" href="${url}" target="_blank" rel="noopener" download="${name}">${name}</a></p>`)
+      showToast('附件已插入')
+    } catch (e) {
+      showToast('附件上传失败：' + (e.message || '未知错误'), 'error')
+    }
+  })
 }
 
 function changeFontSize(ev) {
@@ -83,6 +285,22 @@ function changeFontSize(ev) {
   exec('fontSize', sizes[ev.target.value] || '14px')
   ev.target.value = '1'
 }
+
+/* ===== 浮层关闭：点击空白处 / ESC ===== */
+function onDocClick() {
+  if (activePopover.value) closePopover()
+}
+function onDocKeydown(e) {
+  if (e.key === 'Escape' && activePopover.value) closePopover()
+}
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onDocKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick)
+  document.removeEventListener('keydown', onDocKeydown)
+})
 
 const saveStatusText = computed(() => {
   if (state.saveStatus === 'saving') return '保存中...'
@@ -145,10 +363,10 @@ const shareToken = computed(() => state.shareToken || '')
 
       <!-- 富文本工具栏 -->
       <div class="toolbar">
-        <button class="tb-btn" title="撤销" @click="exec('undo')"><Icon name="undo" :size="15" /></button>
-        <button class="tb-btn" title="重做" @click="exec('redo')"><Icon name="redo" :size="15" /></button>
-        <button class="tb-btn" title="清除格式" @click="exec('removeFormat')"><Icon name="brush" :size="15" /></button>
-        <button class="tb-btn" title="插入链接" @click="insertLink"><Icon name="link" :size="15" /></button>
+        <button class="tb-btn" title="撤销" @mousedown.prevent @click="exec('undo')"><Icon name="undo" :size="15" /></button>
+        <button class="tb-btn" title="重做" @mousedown.prevent @click="exec('redo')"><Icon name="redo" :size="15" /></button>
+        <button class="tb-btn" title="清除格式" @mousedown.prevent @click="exec('removeFormat')"><Icon name="brush" :size="15" /></button>
+        <button class="tb-btn" title="插入链接" @mousedown.prevent @click="insertLink"><Icon name="link" :size="15" /></button>
         <i class="tb-sep" />
 
         <select class="tb-select" title="段落格式" @change="formatBlock($event.target.value)">
@@ -166,26 +384,87 @@ const shareToken = computed(() => state.shareToken || '')
         </select>
         <i class="tb-sep" />
 
-        <button class="tb-btn" title="加粗 Ctrl+B" @click="exec('bold')"><Icon name="bold" :size="15" /></button>
-        <button class="tb-btn" title="斜体 Ctrl+I" @click="exec('italic')"><Icon name="italic" :size="15" /></button>
-        <button class="tb-btn" title="下划线 Ctrl+U" @click="exec('underline')"><Icon name="underline" :size="15" /></button>
-        <button class="tb-btn" title="删除线" @click="exec('strikeThrough')"><Icon name="strike" :size="15" /></button>
-        <label class="tb-color" title="文字颜色">
-          <Icon name="color" :size="15" />
-          <input type="color" v-model="fontColor" @input="setFontColor" />
-        </label>
-        <label class="tb-color" title="高亮">
-          <Icon name="highlighter" :size="15" />
-          <input type="color" v-model="highlightColor" @input="setHighlight" />
-        </label>
+        <button class="tb-btn" title="加粗 Ctrl+B" @mousedown.prevent @click="exec('bold')"><Icon name="bold" :size="15" /></button>
+        <button class="tb-btn" title="斜体 Ctrl+I" @mousedown.prevent @click="exec('italic')"><Icon name="italic" :size="15" /></button>
+        <button class="tb-btn" title="下划线 Ctrl+U" @mousedown.prevent @click="exec('underline')"><Icon name="underline" :size="15" /></button>
+        <button class="tb-btn" title="删除线" @mousedown.prevent @click="exec('strikeThrough')"><Icon name="strike" :size="15" /></button>
+
+        <!-- 文字颜色：预设色块 + 自定义颜色 -->
+        <div class="tb-pop-wrap" @click.stop>
+          <button class="tb-btn tb-color-btn" :class="{ active: activePopover === 'fore' }" title="文字颜色"
+                  @mousedown.prevent @click="togglePopover('fore')">
+            <Icon name="color" :size="14" />
+            <i class="color-bar" :style="{ background: fontColor }" />
+          </button>
+          <ColorPickerPopover v-if="activePopover === 'fore'" @pick="applyForeColor" />
+        </div>
+        <!-- 高亮颜色 -->
+        <div class="tb-pop-wrap" @click.stop>
+          <button class="tb-btn tb-color-btn" :class="{ active: activePopover === 'back' }" title="高亮颜色"
+                  @mousedown.prevent @click="togglePopover('back')">
+            <Icon name="highlighter" :size="14" />
+            <i class="color-bar" :style="{ background: highlightColor }" />
+          </button>
+          <ColorPickerPopover v-if="activePopover === 'back'" @pick="applyBackColor" />
+        </div>
         <i class="tb-sep" />
 
-        <button class="tb-btn" title="插入图片" @click="insertImage"><Icon name="image" :size="15" /></button>
-        <button class="tb-btn" title="无序列表" @click="exec('insertUnorderedList')"><Icon name="list-ul" :size="15" /></button>
-        <button class="tb-btn" title="有序列表" @click="exec('insertOrderedList')"><Icon name="list-ol" :size="15" /></button>
-        <button class="tb-btn" title="左对齐" @click="exec('justifyLeft')"><Icon name="align-left" :size="15" /></button>
-        <button class="tb-btn" title="居中" @click="exec('justifyCenter')"><Icon name="align-center" :size="15" /></button>
-        <button class="tb-btn" title="右对齐" @click="exec('justifyRight')"><Icon name="align-right" :size="15" /></button>
+        <button class="tb-btn" title="无序列表" @mousedown.prevent @click="exec('insertUnorderedList')"><Icon name="list-ul" :size="15" /></button>
+        <button class="tb-btn" title="有序列表" @mousedown.prevent @click="exec('insertOrderedList')"><Icon name="list-ol" :size="15" /></button>
+        <button class="tb-btn" title="左对齐" @mousedown.prevent @click="exec('justifyLeft')"><Icon name="align-left" :size="15" /></button>
+        <button class="tb-btn" title="居中" @mousedown.prevent @click="exec('justifyCenter')"><Icon name="align-center" :size="15" /></button>
+        <button class="tb-btn" title="右对齐" @mousedown.prevent @click="exec('justifyRight')"><Icon name="align-right" :size="15" /></button>
+
+        <!-- 插入菜单：图片 / 表格 / 链接 / 代码块 / 水平线 / 引用 / 目录 / 附件 -->
+        <div class="insert-wrap" @click.stop>
+          <button class="insert-trigger" :class="{ active: activePopover === 'insert' }" title="插入"
+                  @mousedown.prevent @click="togglePopover('insert')">
+            <Icon name="insert" :size="15" />
+            <span>插入</span>
+            <Icon name="chevron-down" :size="11" />
+          </button>
+
+          <div v-if="activePopover === 'insert'" class="insert-menu">
+            <button class="insert-item" @click="insertImage">
+              <Icon name="image" :size="15" /><span>图片</span>
+            </button>
+            <div class="insert-sub-wrap" @mouseenter="showTableGrid = true">
+              <button class="insert-item" @click="showTableGrid = !showTableGrid">
+                <Icon name="table" :size="15" /><span>表格</span>
+                <Icon name="chevron-right" :size="11" class="sub-arrow" />
+              </button>
+            </div>
+            <button class="insert-item" @click="insertLink">
+              <Icon name="link" :size="15" /><span>链接</span>
+            </button>
+            <button class="insert-item" @click="insertCodeBlock">
+              <Icon name="code" :size="15" /><span>代码块</span>
+            </button>
+            <button class="insert-item" @click="insertHr">
+              <Icon name="hr" :size="15" /><span>水平线</span>
+            </button>
+            <button class="insert-item" @click="insertBlockquote">
+              <Icon name="quote" :size="15" /><span>引用</span>
+            </button>
+            <button class="insert-item" @click="insertToc">
+              <Icon name="toc" :size="15" /><span>目录</span>
+            </button>
+            <button class="insert-item" @click="insertAttachment">
+              <Icon name="attachment" :size="15" /><span>附件</span>
+            </button>
+          </div>
+
+          <div v-if="activePopover === 'insert' && showTableGrid" class="table-panel"
+               @mouseenter="showTableGrid = true" @mouseleave="tableHover = { r: 0, c: 0 }">
+            <div class="table-grid-label">{{ tableHover.r || 3 }} × {{ tableHover.c || 3 }}</div>
+            <div class="table-grid">
+              <button v-for="cell in gridCells" :key="cell.k" class="table-cell"
+                      :class="{ on: cell.r <= (tableHover.r || 3) && cell.c <= (tableHover.c || 3) }"
+                      @mouseenter="tableHover = { r: cell.r, c: cell.c }"
+                      @click="insertTable(cell.r, cell.c)" />
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 编辑区 -->
@@ -202,6 +481,11 @@ const shareToken = computed(() => state.shareToken || '')
           contenteditable="true"
           data-placeholder="在这里开始记录..."
           @input="onInput"
+          @paste="onPaste"
+          @click="onEditorClick"
+          @keyup="saveSelection"
+          @mouseup="saveSelection"
+          @blur="saveSelection"
         />
       </div>
     </template>
@@ -266,7 +550,7 @@ const shareToken = computed(() => state.shareToken || '')
 .editor-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; }
 .editor-topbar {
   display: flex; align-items: center; gap: 12px;
-  height: 56px; padding: 0 24px;
+  height: 56px; padding: 0 36px;
   border-bottom: 1px solid var(--border);
 }
 .title-input {
@@ -286,14 +570,16 @@ const shareToken = computed(() => state.shareToken || '')
   height: 38px; padding: 0 20px;
   border-bottom: 1px solid var(--border);
   background: #fcfcfd;
-  overflow-x: auto;
+  overflow: visible;
+  position: relative;
+  z-index: 10;
 }
-.tb-btn, .tb-color {
+.tb-btn {
   width: 27px; height: 26px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 5px; color: #5c626b;
 }
-.tb-btn:hover, .tb-color:hover { background: var(--bg-hover); color: var(--text-main); }
+.tb-btn:hover { background: var(--bg-hover); color: var(--text-main); }
 .tb-sep { width: 1px; height: 16px; background: var(--border-strong); margin: 0 7px; flex: none; }
 .tb-select {
   height: 25px; border: none; background: transparent;
@@ -301,13 +587,58 @@ const shareToken = computed(() => state.shareToken || '')
 }
 .tb-select:hover { background: var(--bg-hover); border-radius: 4px; }
 .tb-font-size { width: 34px; }
-.tb-color { position: relative; cursor: pointer; }
-.tb-color input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 
-.editor-scroll { flex: 1; overflow-y: auto; padding: 22px 32px 80px; }
-.editor-meta { max-width: 860px; margin: 0 auto 16px; display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-muted); }
+/* 颜色按钮（A / 高亮）+ 取色面板 */
+.tb-pop-wrap { position: relative; display: inline-flex; flex: none; }
+.tb-color-btn { position: relative; }
+.tb-color-btn .color-bar {
+  position: absolute; left: 7px; right: 7px; bottom: 2px;
+  height: 2.5px; border-radius: 2px; pointer-events: none;
+}
+.tb-color-btn.active { background: var(--bg-active); color: var(--primary); }
+
+/* 插入菜单：紧跟工具栏按钮组，不再靠 margin-left:auto 推到最右边 */
+.insert-wrap { position: relative; margin-left: 0; flex: none; padding-left: 8px; }
+.insert-trigger {
+  display: inline-flex; align-items: center; gap: 3px;
+  height: 26px; padding: 0 7px; border-radius: 5px;
+  font-size: 12px; color: #5c626b; white-space: nowrap;
+}
+.insert-trigger:hover { background: var(--bg-hover); color: var(--text-main); }
+.insert-trigger.active { background: var(--bg-active); color: var(--primary); }
+.insert-menu {
+  position: absolute; top: calc(100% + 6px); right: 0;
+  width: 152px; padding: 5px;
+  background: #fff; border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.13);
+  z-index: 60;
+}
+.insert-item {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; height: 32px; padding: 0 10px; border-radius: 5px;
+  font-size: 12.5px; color: var(--text-main); text-align: left; white-space: nowrap;
+}
+.insert-item:hover { background: var(--bg-hover); }
+.insert-item .y-icon { color: #7b828c; }
+.insert-item .sub-arrow { margin-left: auto; color: var(--text-muted); }
+/* 表格选择面板：出现在插入菜单左侧，避免遮挡菜单项（菜单宽 152px + 8px 间距） */
+.table-panel {
+  position: absolute; right: 160px; top: 40px;
+  padding: 8px 10px 10px;
+  background: #fff; border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.13);
+  z-index: 61;
+}
+.table-grid-label { margin-bottom: 6px; text-align: center; font-size: 11.5px; color: var(--text-muted); }
+.table-grid { display: grid; grid-template-columns: repeat(8, 16px); gap: 3px; }
+.table-cell { width: 16px; height: 16px; border: 1px solid #d8dde4; border-radius: 2px; background: #fff; }
+.table-cell.on { background: var(--primary-light); border-color: var(--primary); }
+
+.editor-scroll { flex: 1; overflow-y: auto; padding: 20px 36px 80px; }
+.editor-meta { margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-muted); }
 .meta-tag { background: #f2f5fb; color: #6284c7; padding: 2px 7px; border-radius: 4px; }
-.note-content { max-width: 860px; margin: 0 auto; }
+/* 正文不做居中小栏，铺满编辑区宽度（与有道云一致：左右只留少量内边距） */
+.note-content { width: 100%; max-width: none; margin: 0; min-height: 300px; outline: none; }
 
 .editor-empty {
   flex: 1; display: flex; flex-direction: column;

@@ -183,7 +183,7 @@ async function save() {
 .profile-label { width: 44px; flex: none; font-size: 13px; color: var(--text-sub); }
 .profile-row .input { flex: 1; margin: 0; }
 .avatar-row { align-items: center; }
-.profile-avatar { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); flex: none; }
+.profile-avatar { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); flex: none; }
 .avatar-upload { display: flex; flex-direction: column; gap: 4px; }
 .avatar-upload small { font-size: 11px; color: var(--text-muted); }
 .account-text { font-size: 13px; color: var(--text-sub); }

@@ -203,6 +203,41 @@ input, textarea { outline: none; }
 .note-content ul, .note-content ol { padding-left: 1.8em; margin: 0.5em 0; }
 .note-content li { margin: 0.2em 0; }
 .note-content a { color: var(--primary); text-decoration: underline; }
-.note-content img { max-width: 100%; border-radius: 4px; margin: 8px 0; }
-.note-content blockquote { margin: 0.6em 0; padding: 6px 14px; border-left: 3px solid var(--primary); background: #f6f8fc; color: var(--text-sub); }
+.note-content img { max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0; }
+.note-content hr { border: none; border-top: 1px solid #e3e6eb; margin: 1.1em 0; }
+.note-content code {
+  padding: 1px 5px; border-radius: 4px; background: #f2f4f7;
+  font-family: Consolas, Monaco, 'Courier New', monospace; font-size: 0.92em;
+}
+.note-content pre {
+  margin: 0.7em 0; padding: 12px 14px; border-radius: 6px;
+  background: #f6f8fa; border: 1px solid #eceff3;
+  overflow-x: auto; line-height: 1.6;
+}
+.note-content pre code { padding: 0; background: none; font-size: 13px; white-space: pre; }
+.note-content table { width: 100%; margin: 0.7em 0; border-collapse: collapse; table-layout: fixed; }
+.note-content table td, .note-content table th {
+  min-width: 40px; height: 28px; padding: 5px 10px;
+  border: 1px solid #dfe3e8; vertical-align: top; word-break: break-word;
+}
+.note-content blockquote {
+  margin: 0.7em 0; padding: 6px 14px;
+  border-left: 3px solid #d5dae1; background: #f8f9fb; color: var(--text-sub);
+}
+.note-content .note-toc {
+  margin: 0.7em 0; padding: 10px 16px;
+  border: 1px solid #e8ebef; border-radius: 6px; background: #fafbfc;
+}
+.note-content .note-toc-title { margin-bottom: 4px; font-weight: 600; color: var(--text-main); }
+.note-content .note-toc ul { margin: 0; padding-left: 0; list-style: none; }
+.note-content .note-toc li { margin: 2px 0; }
+.note-content .note-toc a { color: #3a6fd8; text-decoration: none; }
+.note-content .note-toc a:hover { text-decoration: underline; }
+.note-content a.note-attachment {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 5px; background: #f2f6fd;
+  color: #2f6fd8; text-decoration: none;
+}
+.note-content a.note-attachment::before { content: '📎'; }
+.note-content a.note-attachment:hover { background: #e6effc; }
 .note-content:empty::before { content: attr(data-placeholder); color: var(--text-muted); }
