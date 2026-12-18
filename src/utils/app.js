@@ -5,8 +5,8 @@ import defaultAvatar from '@/assets/avatar-default.png'
 const LAYOUT_KEY = 'mingyang_note_layout'
 const BLUR_KEY = 'mingyang_note_bg_blur'
 
-// 背景模糊度：0 = 清晰透出，数值越大越朦胧；默认 2px（接近有道云原版）
-export const DEFAULT_BG_BLUR = 2
+// 背景模糊度：0 = 淡雅磨砂（参考有道云主题：背景轻微柔化+白雾，文字清晰），数值越大越朦胧
+export const DEFAULT_BG_BLUR = 0
 
 export function readBgBlur() {
   const raw = localStorage.getItem(BLUR_KEY)
@@ -15,9 +15,16 @@ export function readBgBlur() {
   return Number.isFinite(v) && v >= 0 && v <= 24 ? v : DEFAULT_BG_BLUR
 }
 
-// 把模糊度写入 CSS 变量，所有面板统一使用
+// 把模糊度写入 CSS 变量，并让白色蒙版随模糊度联动：
+// 0 → 蒙版 0.5（完全对齐参考项目 my-note-view 的 .container 白蒙版，清晰原图+淡雅）；
+// 越大蒙版越厚、面板模糊越强、越朦胧。
+// 关键：背景图本身是纯净清晰原图，不加任何 filter/白雾（否则发糊），
+// 淡雅感只靠这层 0.5 白蒙版实现。
 export function applyBgBlur(px) {
-  document.documentElement.style.setProperty('--bg-blur', `${px}px`)
+  const root = document.documentElement
+  root.style.setProperty('--bg-blur', `${px}px`)
+  const alpha = Math.min(0.94, 0.5 + px * 0.018)
+  root.style.setProperty('--bg-panel-alpha', String(alpha))
 }
 
 export function setBgBlur(px) {

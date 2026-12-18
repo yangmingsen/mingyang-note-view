@@ -18,7 +18,10 @@
   --radius: 8px;
 }
 
-/* ===== 用户背景图：整窗铺图，面板半透明毛玻璃（仿有道云主题背景） ===== */
+/* ===== 用户背景图：整窗铺清晰原图 + 统一 0.5 白蒙版（完全对齐参考项目 my-note-view） =====
+   参考项目做法：背景图 background-size:cover 铺原图，不加任何 filter/白雾；
+   整个内容容器盖一层 rgba(255,255,255,0.5)。这里等价实现：背景层纯净、面板统一 0.5 白蒙版。
+   滑块(--bg-blur)只控制面板毛玻璃模糊与蒙版厚度，越大越朦胧；0 = 参考图效果。 */
 #app::before {
   content: '';
   position: fixed;
@@ -34,34 +37,44 @@
   transition: opacity 0.25s;
 }
 body.with-bg #app::before { opacity: 1; }
-/* 统一字段：左右面板与无笔记编辑区用同一蒙版、同一模糊度（--bg-blur 由个人设置滑块控制） */
+/* 统一字段：左右面板与无笔记编辑区用同一蒙版、同一模糊度
+   --bg-blur / --bg-panel-alpha 由个人设置滑块联动控制：
+   模糊度 0 → 蒙版 0.5（与参考项目 .container 一致，清晰原图+淡雅白蒙版）；越大越朦胧。 */
 body.with-bg {
-  --bg-side: rgba(255, 255, 255, 0.52);
-  --bg-hover: rgba(235, 239, 246, 0.68);
-  --bg-active: rgba(232, 240, 255, 0.82);
-  --bg-panel: rgba(255, 255, 255, 0.52);
+  --bg-side: rgba(255, 255, 255, var(--bg-panel-alpha, 0.5));
+  --bg-hover: rgba(255, 255, 255, 0.62);
+  --bg-active: rgba(255, 255, 255, 0.78);
+  --bg-panel: rgba(255, 255, 255, var(--bg-panel-alpha, 0.5));
 }
 body.with-bg .app-shell > .sidebar,
 body.with-bg .app-shell > .note-list,
 body.with-bg .app-shell > .editor-pane.no-note {
   background: var(--bg-panel) !important;
-  -webkit-backdrop-filter: blur(var(--bg-blur, 2px));
-  backdrop-filter: blur(var(--bg-blur, 2px));
+  -webkit-backdrop-filter: blur(var(--bg-blur, 0px));
+  backdrop-filter: blur(var(--bg-blur, 0px));
 }
 /* 打开笔记时编辑区仍为近白卡片，保证正文可读 */
 body.with-bg .app-shell > .editor-pane {
   background: rgba(255, 255, 255, 0.95) !important;
-  -webkit-backdrop-filter: blur(var(--bg-blur, 2px));
-  backdrop-filter: blur(var(--bg-blur, 2px));
+  -webkit-backdrop-filter: blur(var(--bg-blur, 0px));
+  backdrop-filter: blur(var(--bg-blur, 0px));
 }
-body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: rgba(60, 66, 74, 0.9); }
-body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: rgba(60, 66, 74, 0.92); text-shadow: 0 1px 4px rgba(255, 255, 255, 0.6); }
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: rgba(50, 56, 64, 0.92); }
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: rgba(50, 56, 64, 0.94); text-shadow: 0 1px 3px rgba(255, 255, 255, 0.7); }
 body.with-bg .app-shell { position: relative; z-index: 1; }
+
+/* 面板文字轻微白色描边，0.5 蒙版下已较清晰，仅作兜底 */
+body.with-bg .app-shell > .sidebar,
+body.with-bg .app-shell > .note-list {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+body.with-bg .app-shell > .sidebar .icon-btn,
+body.with-bg .app-shell > .note-list .icon-btn { text-shadow: none; }
 
 /* 背景模式下去掉笔记列表的逐行分隔线，避免看起来像一格一格的表格 */
 body.with-bg .note-list .row { border-bottom-color: transparent; }
 body.with-bg .note-list .row:hover,
-body.with-bg .note-list .row.active { background: rgba(255, 255, 255, 0.34); }
+body.with-bg .note-list .row.active { background: rgba(255, 255, 255, 0.4); text-shadow: none; }
 body.with-bg .note-list .list-title-bar { border-bottom-color: rgba(0, 0, 0, 0.05); }
 body.with-bg .note-list .list-footer { border-top-color: rgba(0, 0, 0, 0.05); }
 

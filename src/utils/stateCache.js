@@ -33,7 +33,7 @@ function cacheKey(userId) {
 /** 抓取当前可序列化的 UI 现场 */
 export function captureState() {
   const snap = {
-    version: 1,
+    version: 2,
     savedAt: Date.now(),
     layout: state.layout,
     bgBlur: state.bgBlur,
@@ -72,7 +72,7 @@ export function loadLocalSnapshot(userId) {
     const raw = localStorage.getItem(cacheKey(userId))
     if (!raw) return null
     const snap = JSON.parse(raw)
-    return snap && snap.version === 1 ? snap : null
+    return snap && snap.version === 2 ? snap : null
   } catch {
     return null
   }
@@ -104,7 +104,7 @@ export async function restoreSnapshot(userId) {
     const raw = res?.stateJson
     if (raw) {
       const snap = JSON.parse(raw)
-      if (snap && snap.version === 1) {
+      if (snap && snap.version === 2) {
         saveLocalSnapshot(userId, snap) // 回填本地，后续都走缓存
         return { snapshot: snap, source: 'server' }
       }
@@ -117,7 +117,7 @@ export async function restoreSnapshot(userId) {
 
 /** 把快照应用到全局 state；dataRefreshHandle 用于校验恢复的当前笔记是否仍有效 */
 export function applySnapshot(snap) {
-  if (!snap || snap.version !== 1) return
+  if (!snap || snap.version !== 2) return
   state.layout = snap.layout || 'three'
   if (typeof snap.bgBlur === 'number') state.bgBlur = snap.bgBlur
   state.view = snap.view || 'latest'
