@@ -155,4 +155,14 @@ export const api = {
     const res = await request.get(`/share/${token}`)
     return res.data
   },
+
+  // ===== UI 状态快照（本地缓存优先，缺失时回源数据库） =====
+  async getState() {
+    const res = await request.get('/state')
+    return res.data
+  },
+  async saveState(stateJson) {
+    const res = await request.put('/state', { stateJson })
+    return res.data
+  },
 }

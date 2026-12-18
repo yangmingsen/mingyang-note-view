@@ -2,7 +2,7 @@
 import { ref, watch, computed } from 'vue'
 import Icon from './Icon.vue'
 import { api } from '@/api'
-import { state, userAvatar, userBackground, showToast } from '@/utils/app'
+import { state, userAvatar, userBackground, showToast, setBgBlur, DEFAULT_BG_BLUR } from '@/utils/app'
 
 defineOptions({ name: 'ProfileModal' })
 
@@ -27,6 +27,14 @@ const bgUrlDraft = ref('')
 const bgBusy = ref(false)
 const bgFileInput = ref(null)
 const displayedBackground = computed(() => bgInput.value || userBackground(state.user))
+
+// 背景模糊度（0 清晰 / 24 最朦胧），实时生效并随 UI 快照同步
+function onBgBlurInput(e) {
+  setBgBlur(e.target.value)
+}
+function resetBgBlur() {
+  setBgBlur(DEFAULT_BG_BLUR)
+}
 
 // 精简省市数据（后续可替换为完整行政区划接口）
 const regions = {
@@ -224,6 +232,16 @@ async function save() {
         </div>
 
         <div class="profile-row">
+          <span class="profile-label">模糊度</span>
+          <div class="blur-edit">
+            <input class="blur-range" type="range" min="0" max="24" step="1"
+                   :value="state.bgBlur" @input="onBgBlurInput" />
+            <span class="blur-value">{{ state.bgBlur }}px</span>
+            <button class="btn btn-outline btn-sm" @click="resetBgBlur">重置</button>
+          </div>
+        </div>
+
+        <div class="profile-row">
           <span class="profile-label">账号</span>
           <span class="account-text">{{ accountText }}</span>
         </div>
@@ -287,6 +305,9 @@ async function save() {
 .bg-url-row { display: flex; gap: 6px; align-items: center; }
 .bg-url-row .input { height: 28px; min-width: 0; }
 .bg-actions small { font-size: 10.5px; color: var(--text-muted); line-height: 1.4; }
+.blur-edit { flex: 1; display: flex; align-items: center; gap: 10px; }
+.blur-range { flex: 1; min-width: 0; accent-color: var(--primary); cursor: pointer; }
+.blur-value { width: 44px; flex: none; font-size: 12px; color: var(--text-sub); text-align: right; }
 .profile-body { padding: 6px 22px 14px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 150px); overflow-y: auto; }
 .profile-row { display: flex; align-items: center; gap: 14px; }
 .profile-label { width: 44px; flex: none; font-size: 13px; color: var(--text-sub); }

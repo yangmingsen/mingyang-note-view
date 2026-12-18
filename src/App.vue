@@ -9,8 +9,11 @@ import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
 import { api } from './api'
 import {
-  state, setLayout, showToast, toast, pad, userBackground,
+  state, setLayout, showToast, toast, pad, userBackground, applyBgBlur,
 } from './utils/app'
+import {
+  restoreSnapshot, applySnapshot, beginAutoSync, stopAutoSync, flushLocal,
+} from './utils/stateCache'
 
 const booted = ref(false)
 const shareTokenFromUrl = ref('')
@@ -32,9 +35,54 @@ watch(bgUrl, (url) => {
     document.body.classList.remove('with-bg')
   }
 }, { immediate: true })
+// 背景模糊度：CSS 变量在挂载时立即应用，后续由设置滑块实时更新
+watch(() => state.bgBlur, (v) => applyBgBlur(v), { immediate: true })
 const dialog = reactive({
   show: false, title: '', label: '', value: '', placeholder: '', confirmText: '确定', select: false, options: [], onConfirm: null,
 })
+
+// ===== UI 现场恢复（本地缓存优先，缺失再回源服务端快照） =====
+function resetSessionState() {
+  state.view = 'latest'
+  state.viewLabel = '最新'
+  state.folderId = null
+  state.folderName = ''
+  state.tagId = null
+  state.tagName = ''
+  state.keyword = ''
+  state.currentNote = null
+  state.expandedFolders = []
+  state.shareToken = ''
+  state.saveStatus = 'saved'
+}
+
+// 返回 true 表示缓存里的正文已安全落库（或本就是 saved），可以放心用服务端最新正文刷新
+async function restoreSession(userId) {
+  const { snapshot } = await restoreSnapshot(userId)
+  if (!snapshot) return false
+  applySnapshot(snapshot)
+  setLayout(state.layout) // 同步布局到本地 LAYOUT_KEY 并关闭弹层
+  if (state.saveStatus === 'unsaved' && state.currentNote) {
+    try {
+      await saveCurrentNote()
+    } catch {
+      showToast('上次的编辑尚未同步，已为你保留本地内容', 'info')
+      return false // 保留本地未保存内容，跳过服务端正文刷新
+    }
+  }
+  return true
+}
+
+async function refreshCurrentNote() {
+  const id = state.currentNote?.id
+  if (!id) return
+  try {
+    state.currentNote = await api.getNote(id)
+    state.saveStatus = 'saved'
+  } catch {
+    state.currentNote = null // 笔记可能已在别处被删除
+  }
+}
 
 // ===== 启动 =====
 onMounted(async () => {
@@ -54,7 +102,11 @@ onMounted(async () => {
     try {
       state.user = await api.me()
       setLayout(state.user.layoutMode || state.layout)
+      const canRefresh = await restoreSession(state.user.id)
       await loadAll()
+      if (canRefresh) await refreshCurrentNote()
+      beginAutoSync(state.user.id) // 启动本地缓存 + 定时同步
+      flushLocal()                 // 首次启动也落一份基线快照
     } catch {
       state.token = null
       state.user = null
@@ -65,6 +117,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(saveTimer)
+  stopAutoSync()
   window.removeEventListener('note:unauthorized', onUnauthorized)
   document.removeEventListener('click', closeMenu)
   document.removeEventListener('keydown', onKeydown)
@@ -111,15 +164,17 @@ async function loadAll() {
   await Promise.all([loadFolders(), loadTags(), loadNotes()])
 }
 
-function onAuthSuccess(data) {
+async function onAuthSuccess(data) {
   state.token = data.token
   state.user = data.user
   setLayout(data.user.layoutMode || 'three')
-  state.view = 'latest'
-  state.folderId = null
-  state.tagId = null
-  state.keyword = ''
-  loadAll()
+  stopAutoSync() // 清理上一个用户的同步定时器
+  resetSessionState()
+  const canRefresh = await restoreSession(state.user.id)
+  await loadAll()
+  if (canRefresh) await refreshCurrentNote()
+  beginAutoSync(state.user.id)
+  flushLocal()
 }
 
 // ===== 视图切换 =====
@@ -648,6 +703,7 @@ function placeholderMenu(label) {
 
 async function logout() {
   await flushSave()
+  stopAutoSync() // 停止同步并清理定时器，缓存快照按用户保留便于下次恢复
   api.logout()
   state.user = null
   state.token = null

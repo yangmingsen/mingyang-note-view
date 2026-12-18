@@ -3,6 +3,29 @@ import { getToken } from '@/api/request'
 import defaultAvatar from '@/assets/avatar-default.png'
 
 const LAYOUT_KEY = 'mingyang_note_layout'
+const BLUR_KEY = 'mingyang_note_bg_blur'
+
+// 背景模糊度：0 = 清晰透出，数值越大越朦胧；默认 2px（接近有道云原版）
+export const DEFAULT_BG_BLUR = 2
+
+export function readBgBlur() {
+  const raw = localStorage.getItem(BLUR_KEY)
+  if (raw === null || raw === '') return DEFAULT_BG_BLUR
+  const v = Number(raw)
+  return Number.isFinite(v) && v >= 0 && v <= 24 ? v : DEFAULT_BG_BLUR
+}
+
+// 把模糊度写入 CSS 变量，所有面板统一使用
+export function applyBgBlur(px) {
+  document.documentElement.style.setProperty('--bg-blur', `${px}px`)
+}
+
+export function setBgBlur(px) {
+  const v = Math.max(0, Math.min(24, Number(px) || 0))
+  state.bgBlur = v
+  localStorage.setItem(BLUR_KEY, String(v))
+  applyBgBlur(v)
+}
 
 // 默认头像资源；用户上传/设置后 state.user.avatar 会保存服务端返回的头像地址
 export const DEFAULT_AVATAR = defaultAvatar
@@ -41,6 +64,7 @@ export const state = reactive({
   token: getToken(),
   user: null,
   layout: localStorage.getItem(LAYOUT_KEY) || 'three',
+  bgBlur: readBgBlur(),
   // 当前视图
   view: 'latest',
   viewLabel: '最新',
