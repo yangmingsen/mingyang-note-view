@@ -2,7 +2,7 @@
 import { ref, watch, computed } from 'vue'
 import Icon from './Icon.vue'
 import { api } from '@/api'
-import { state, userAvatar, showToast } from '@/utils/app'
+import { state, userAvatar, userBackground, showToast } from '@/utils/app'
 
 defineOptions({ name: 'ProfileModal' })
 
@@ -20,6 +20,13 @@ const previewAvatar = ref('')      // 上传后后端返回的访问地址（/ap
 const uploadingAvatar = ref(false)
 const saving = ref(false)
 const fileInput = ref(null)
+
+// 背景图设置
+const bgInput = ref('')
+const bgUrlDraft = ref('')
+const bgBusy = ref(false)
+const bgFileInput = ref(null)
+const displayedBackground = computed(() => bgInput.value || userBackground(state.user))
 
 // 精简省市数据（后续可替换为完整行政区划接口）
 const regions = {
@@ -46,6 +53,8 @@ function syncForm() {
     signature: u.signature || '',
   }
   previewAvatar.value = ''
+  bgInput.value = ''
+  bgUrlDraft.value = ''
 }
 
 watch(() => props.show, (v) => { if (v) syncForm() })
@@ -84,6 +93,68 @@ async function onAvatarFile(e) {
     showToast(err.message || '头像上传失败', 'error')
   } finally {
     uploadingAvatar.value = false
+  }
+}
+
+function pickBackground() {
+  bgFileInput.value?.click()
+}
+
+async function onBackgroundFile(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+    showToast('仅支持 JPG、PNG、GIF、WEBP 格式', 'error')
+    return
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    showToast('背景图大小需小于 12MB', 'error')
+    return
+  }
+  bgBusy.value = true
+  try {
+    const res = await api.uploadBackground(file)
+    Object.assign(state.user, res.user)
+    bgInput.value = res.accessUrl || ''
+    bgUrlDraft.value = ''
+    showToast('背景图已更换')
+  } catch (err) {
+    showToast(err.message || '背景图上传失败', 'error')
+  } finally {
+    bgBusy.value = false
+  }
+}
+
+async function applyBgUrl() {
+  const url = bgUrlDraft.value.trim()
+  if (!url) { showToast('请输入图片地址', 'error'); return }
+  if (!/^https?:\/\//i.test(url)) { showToast('地址需以 http:// 或 https:// 开头', 'error'); return }
+  bgBusy.value = true
+  try {
+    const res = await api.setBackground(url)
+    Object.assign(state.user, res.user)
+    bgInput.value = ''
+    showToast('背景图已更换')
+  } catch (err) {
+    showToast(err.message || '设置背景图失败', 'error')
+  } finally {
+    bgBusy.value = false
+  }
+}
+
+async function resetBackground(close = false) {
+  bgBusy.value = true
+  try {
+    const res = await api.setBackground(close ? 'none' : '')
+    Object.assign(state.user, res.user)
+    bgInput.value = ''
+    bgUrlDraft.value = ''
+    showToast(close ? '已关闭背景图' : '已恢复默认背景')
+  } catch (err) {
+    showToast(err.message || '操作失败', 'error')
+  } finally {
+    bgBusy.value = false
   }
 }
 
@@ -126,6 +197,29 @@ async function save() {
             <button class="btn btn-outline btn-sm" :disabled="uploadingAvatar" @click="pickAvatar">{{ uploadingAvatar ? '上传中…' : '上传新头像' }}</button>
             <small>支持 JPG、PNG、GIF、WEBP，小于 5MB</small>
             <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden @change="onAvatarFile" />
+          </div>
+        </div>
+
+        <div class="profile-row bg-row">
+          <span class="profile-label">背景图</span>
+          <div class="bg-edit">
+            <div class="bg-preview">
+              <img v-if="displayedBackground" :src="displayedBackground" alt="背景图预览" />
+              <span v-else class="bg-none">无背景</span>
+            </div>
+            <div class="bg-actions">
+              <div class="bg-btns">
+                <button class="btn btn-outline btn-sm" :disabled="bgBusy" @click="pickBackground">上传图片</button>
+                <button class="btn btn-outline btn-sm" :disabled="bgBusy" @click="resetBackground(false)">恢复默认</button>
+                <button class="btn btn-outline btn-sm" :disabled="bgBusy" @click="resetBackground(true)">关闭背景</button>
+              </div>
+              <div class="bg-url-row">
+                <input v-model="bgUrlDraft" class="input" placeholder="或粘贴图片地址 http://…" @keyup.enter="applyBgUrl" />
+                <button class="btn btn-outline btn-sm" :disabled="bgBusy" @click="applyBgUrl">应用</button>
+              </div>
+              <small>支持 JPG、PNG、GIF、WEBP，小于 12MB；也可使用外部图片地址</small>
+              <input ref="bgFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden @change="onBackgroundFile" />
+            </div>
           </div>
         </div>
 
@@ -177,8 +271,23 @@ async function save() {
 </template>
 
 <style scoped>
-.profile-box { width: 480px; }
-.profile-body { padding: 6px 22px 14px; display: flex; flex-direction: column; gap: 14px; }
+.profile-box { width: 520px; }
+.bg-row { align-items: flex-start; }
+.bg-row .profile-label { padding-top: 6px; }
+.bg-edit { flex: 1; display: flex; gap: 12px; min-width: 0; }
+.bg-preview {
+  width: 104px; height: 62px; flex: none; border-radius: 6px;
+  border: 1px solid var(--border); background: #eef1f6;
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.bg-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bg-none { font-size: 11px; color: var(--text-muted); }
+.bg-actions { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bg-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.bg-url-row { display: flex; gap: 6px; align-items: center; }
+.bg-url-row .input { height: 28px; min-width: 0; }
+.bg-actions small { font-size: 10.5px; color: var(--text-muted); line-height: 1.4; }
+.profile-body { padding: 6px 22px 14px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 150px); overflow-y: auto; }
 .profile-row { display: flex; align-items: center; gap: 14px; }
 .profile-label { width: 44px; flex: none; font-size: 13px; color: var(--text-sub); }
 .profile-row .input { flex: 1; margin: 0; }

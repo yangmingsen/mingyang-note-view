@@ -18,6 +18,53 @@
   --radius: 8px;
 }
 
+/* ===== 用户背景图：整窗铺图，面板半透明毛玻璃（仿有道云主题背景） ===== */
+#app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--app-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+body.with-bg #app::before { opacity: 1; }
+body.with-bg {
+  --bg-side: rgba(247, 248, 250, 0.82);
+  --bg-hover: rgba(235, 239, 246, 0.85);
+  --bg-active: rgba(232, 240, 255, 0.92);
+}
+/* 模糊度调低：仅保留极轻微的柔化，靠半透明白色蒙版保证文字可读（仿有道云主题背景） */
+body.with-bg .app-shell > .sidebar {
+  background: rgba(247, 248, 250, 0.82) !important;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+body.with-bg .app-shell > .note-list {
+  background: rgba(255, 255, 255, 0.8) !important;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+body.with-bg .app-shell > .editor-pane {
+  background: rgba(255, 255, 255, 0.95) !important;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+/* 无笔记打开时编辑区清晰透出背景（与有道云一致）：不加模糊，仅一层很淡的白色蒙版让提示文字可读 */
+body.with-bg .app-shell > .editor-pane.no-note {
+  background: rgba(255, 255, 255, 0.22) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: rgba(60, 66, 74, 0.9); }
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: rgba(60, 66, 74, 0.92); text-shadow: 0 1px 4px rgba(255, 255, 255, 0.6); }
+body.with-bg .app-shell { position: relative; z-index: 1; }
+
 * { box-sizing: border-box; }
 
 html, body, #app {

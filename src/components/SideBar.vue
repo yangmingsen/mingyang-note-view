@@ -5,7 +5,7 @@ import FolderTree from './FolderTree.vue'
 import { state, setLayout, userAvatar } from '@/utils/app'
 
 const emit = defineEmits([
-  'new-note', 'new-file-note', 'new-folder', 'select-view', 'select-folder', 'select-tag',
+  'new-note', 'new-file-note', 'new-folder', 'select-view', 'select-folder', 'select-folder-root', 'select-tag',
   'new-tag', 'delete-tag', 'folder-menu', 'show-menu', 'logout',
   'open-profile', 'placeholder',
 ])
@@ -67,6 +67,13 @@ function toggleFolderTree() {
   if (showFolderTree.value) showTagList.value = false
 }
 
+// 点击「我的文件夹」根标题：右侧列表切换到一级文件夹视图（有道云行为）
+function onFolderRootClick() {
+  showFolderTree.value = true
+  showTagList.value = false
+  emit('select-folder-root')
+}
+
 function toggleTagList() {
   showTagList.value = !showTagList.value
   if (showTagList.value) showFolderTree.value = false
@@ -86,6 +93,7 @@ function onFolderToggle(id) {
 function onCompactNav(key) {
   if (key === 'folders') {
     popover.value = popover.value === 'folders' ? '' : 'folders'
+    emit('select-folder-root')
     return
   }
   if (key === 'tags') {
@@ -121,12 +129,14 @@ function onCompactNav(key) {
         <Icon :name="item.icon" :size="16" /> <span>{{ item.label }}</span>
       </button>
 
-      <button class="nav-item folder-root" @click="toggleFolderTree">
-        <span class="root-arrow" :class="{ open: showFolderTree }">
+      <div class="nav-item folder-root" :class="{ active: state.view === 'folders' }">
+        <button class="root-arrow" :class="{ open: showFolderTree }" title="展开/收起目录树" @click.stop="toggleFolderTree">
           <Icon name="chevron-right" :size="12" />
-        </span>
-        <Icon name="folder" :size="15" /> <span>我的文件夹</span>
-      </button>
+        </button>
+        <button class="folder-root-link" title="我的文件夹" @click="onFolderRootClick">
+          <Icon name="folder" :size="15" /> <span>我的文件夹</span>
+        </button>
+      </div>
       <FolderTree
         v-show="showFolderTree"
         :nodes="state.folders"
@@ -197,7 +207,7 @@ function onCompactNav(key) {
 
     <div class="compact-nav">
       <button v-for="item in compactNav" :key="item.key" :title="item.label"
-              :class="{ active: (item.key === 'folders' && state.view === 'folder') || state.view === item.key || popover === item.key }"
+              :class="{ active: (item.key === 'folders' && (state.view === 'folder' || state.view === 'folders')) || state.view === item.key || popover === item.key }"
               @click.stop="onCompactNav(item.key)">
         <Icon :name="item.icon" :size="18" />
       </button>
@@ -298,14 +308,21 @@ function onCompactNav(key) {
 .nav-item.active .y-icon { color: var(--primary); }
 
 /* 「我的文件夹」作为目录树根标题：三角与一级目录对齐（同级缩进） */
-.nav-item.folder-root { padding-left: 0; gap: 4px; }
+.nav-item.folder-root { padding-left: 0; gap: 2px; }
 .root-arrow {
-  width: 14px; height: 18px; flex: none;
+  width: 18px; height: 22px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
-  color: var(--text-muted);
+  color: var(--text-muted); background: none; border: none; cursor: pointer;
   transition: transform 0.15s;
 }
+.root-arrow:hover { color: var(--text-main); }
 .root-arrow.open { transform: rotate(90deg); }
+.folder-root-link {
+  flex: 1; min-width: 0; height: 100%;
+  display: flex; align-items: center; gap: 8px;
+  color: inherit; background: none; border: none; cursor: pointer; text-align: left;
+}
+.folder-root-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tag-list { margin: 0 8px 4px 30px; }
 .tag-item {

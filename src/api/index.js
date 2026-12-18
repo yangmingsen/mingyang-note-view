@@ -27,6 +27,19 @@ export const api = {
     const res = await request.post('/auth/avatar', form)
     return res.data
   },
+  // 上传背景图（fileId 写入 user.backgroundImage，返回 accessUrl/user）
+  async uploadBackground(file) {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await request.post('/auth/background', form, { timeout: 120000 })
+    return res.data
+  },
+  // 用外部图片地址设置背景；传空字符串恢复默认，传 'none' 关闭背景
+  async setBackground(url) {
+    const res = await request.put('/auth/background', { backgroundImage: url })
+    // 后端直接返回 user 对象，统一包装成 { user } 与 uploadAvatar 保持一致
+    return { user: res.data }
+  },
   async updateLayout(layoutMode) {
     const res = await request.put('/auth/layout', { layoutMode })
     return res.data

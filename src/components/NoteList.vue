@@ -31,6 +31,7 @@ const title = computed(() => {
   if (state.view === 'tag') return `标签：${state.tagName}`
   return {
     latest: '最新',
+    folders: '我的文件夹',
     starred: '加星',
     trash: '回收站',
     shared: '与我分享',
@@ -53,6 +54,13 @@ const currentFolder = computed(() => {
 const subFolders = computed(() => {
   if (state.view !== 'folder' || state.keyword) return []
   return currentFolder.value?.children || []
+})
+
+// 「我的文件夹」根视图展示一级文件夹；进入某个文件夹后展示其子文件夹
+const visibleFolders = computed(() => {
+  if (state.keyword) return []
+  if (state.view === 'folders') return state.folders
+  return subFolders.value
 })
 
 function summaryOf(note) {
@@ -93,10 +101,10 @@ function summaryOf(note) {
 
     <!-- 列表空白处右击：仿有道云的新建/上传菜单 -->
     <div class="list-scroll" @contextmenu.prevent="emit('list-context-menu', $event)">
-      <!-- 子文件夹 -->
-      <template v-if="subFolders.length">
+      <!-- 文件夹（根目录一级 / 当前目录子级） -->
+      <template v-if="visibleFolders.length">
         <div
-          v-for="folder in subFolders"
+          v-for="folder in visibleFolders"
           :key="folder.id"
           class="row folder-row"
           @click="emit('open-folder', folder)"
@@ -141,13 +149,13 @@ function summaryOf(note) {
         </div>
       </div>
 
-      <div v-if="!subFolders.length && !state.notes.length" class="empty-list">
+      <div v-if="!visibleFolders.length && !state.notes.length" class="empty-list">
         <Icon name="folder-open" :size="38" />
-        <p>{{ state.keyword ? '没有找到匹配的笔记' : (state.view === 'trash' ? '回收站是空的' : '暂无内容') }}</p>
+        <p>{{ state.keyword ? '没有找到匹配的笔记' : (state.view === 'trash' ? '回收站是空的' : (state.view === 'folders' ? '暂无文件夹' : '暂无内容')) }}</p>
       </div>
     </div>
 
-    <div class="list-footer">总共 {{ state.notes.length + subFolders.length }} 项</div>
+    <div class="list-footer">总共 {{ state.notes.length + visibleFolders.length }} 项</div>
   </section>
 </template>
 

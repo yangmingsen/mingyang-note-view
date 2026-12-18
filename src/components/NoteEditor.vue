@@ -445,7 +445,7 @@ const shareToken = computed(() => state.shareToken || '')
 </script>
 
 <template>
-  <section class="editor-pane">
+  <section class="editor-pane" :class="{ 'no-note': !currentNote }">
     <template v-if="currentNote">
       <!-- 顶部标题栏 -->
       <div class="editor-topbar">

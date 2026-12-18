@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import Icon from './components/Icon.vue'
 import AuthPage from './components/AuthPage.vue'
 import ShareView from './components/ShareView.vue'
@@ -9,7 +9,7 @@ import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
 import { api } from './api'
 import {
-  state, setLayout, showToast, toast, pad,
+  state, setLayout, showToast, toast, pad, userBackground,
 } from './utils/app'
 
 const booted = ref(false)
@@ -19,6 +19,19 @@ let saveTimer = null
 
 const menu = reactive({ show: false, x: 0, y: 0, items: [] })
 const showProfile = ref(false)
+
+// 背景图：解析用户设置 → 写入 CSS 变量，body.with-bg 控制各面板半透明
+const bgUrl = computed(() => (state.user ? userBackground(state.user) : ''))
+watch(bgUrl, (url) => {
+  const root = document.documentElement
+  if (url) {
+    root.style.setProperty('--app-bg-image', `url("${url}")`)
+    document.body.classList.add('with-bg')
+  } else {
+    root.style.removeProperty('--app-bg-image')
+    document.body.classList.remove('with-bg')
+  }
+}, { immediate: true })
 const dialog = reactive({
   show: false, title: '', label: '', value: '', placeholder: '', confirmText: '确定', select: false, options: [], onConfirm: null,
 })
@@ -79,6 +92,11 @@ async function loadTags() {
   state.tags = await api.listTags()
 }
 async function loadNotes() {
+  // 根目录文件夹视图：数据来自 state.folders，不请求笔记列表
+  if (state.view === 'folders' && !state.keyword) {
+    state.notes = []
+    return
+  }
   const params = {}
   if (state.keyword) {
     params.keyword = state.keyword
@@ -131,6 +149,21 @@ async function selectFolder(folder) {
   await loadNotes()
 }
 
+// 有道云式根目录视图：中间列表展示一级文件夹
+async function selectFolderRoot() {
+  await flushSave()
+  state.view = 'folders'
+  state.folderId = null
+  state.folderName = ''
+  state.tagId = null
+  state.tagName = ''
+  state.keyword = ''
+  state.currentNote = null
+  state.shareToken = ''
+  await loadFolders()
+  await loadNotes()
+}
+
 async function selectTag(tag) {
   await flushSave()
   state.view = 'tag'
@@ -144,7 +177,9 @@ async function selectTag(tag) {
 }
 
 async function back() {
-  await selectView('latest')
+  // 从某个文件夹返回时回到根目录文件夹列表；搜索状态则返回最新
+  if (state.view === 'folder' && !state.keyword) await selectFolderRoot()
+  else await selectView('latest')
 }
 
 async function onSearch(keyword) {
@@ -636,6 +671,7 @@ async function logout() {
       @new-folder="createFolder"
       @select-view="selectView"
       @select-folder="selectFolder"
+      @select-folder-root="selectFolderRoot"
       @select-tag="selectTag"
       @new-tag="newTag"
       @delete-tag="deleteTag"

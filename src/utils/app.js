@@ -7,6 +7,9 @@ const LAYOUT_KEY = 'mingyang_note_layout'
 // 默认头像资源；用户上传/设置后 state.user.avatar 会保存服务端返回的头像地址
 export const DEFAULT_AVATAR = defaultAvatar
 
+// 默认背景图（用户提供的测试图）；backgroundImage 为 'none' 表示主动关闭背景
+export const DEFAULT_BACKGROUND = 'http://api.note.yms.top/note/file/tmpView?id=2060571078334443521'
+
 /**
  * 统一解析当前用户头像。
  * 后端 user.avatar 现在保存的是文件服务器返回的 fileId（随机 UUID），
@@ -19,6 +22,19 @@ export function userAvatar(user = state.user) {
   if (/^(https?:\/\/|data:|blob:)/i.test(avatar)) return avatar
   // 其余按文件服务器 fileId 处理
   return `/api/files/${encodeURIComponent(avatar)}`
+}
+
+/**
+ * 统一解析当前用户的背景图地址。
+ * 后端 user.backgroundImage 可能是文件服务器 fileId、http(s) 外部地址，或 'none'（已关闭）。
+ * 未设置时返回默认花朵背景，让界面直接呈现背景图效果。
+ */
+export function userBackground(user = state.user) {
+  const bg = user?.backgroundImage
+  if (bg === 'none') return ''
+  if (!bg) return DEFAULT_BACKGROUND
+  if (/^(https?:\/\/|data:|blob:)/i.test(bg)) return bg
+  return `/api/files/${encodeURIComponent(bg)}`
 }
 
 export const state = reactive({
