@@ -36,7 +36,14 @@ onMounted(async () => {
       <template v-else-if="note">
         <h1>{{ note.title }}</h1>
         <div class="share-meta">最后更新：{{ formatDate(note.updateTime, true) }}</div>
-        <div class="note-content" v-html="note.content" />
+        <v-md-preview v-if="note.noteType === 'markdown'" :text="note.content || ''" />
+        <div v-else-if="note.noteType === 'file' && note.fileId" class="share-file">
+          <a :href="`/api/files/${encodeURIComponent(note.fileId)}`" target="_blank" rel="noopener" download>
+            {{ note.fileName || note.title }}
+          </a>
+          <span v-if="note.fileSize">（{{ (note.fileSize / 1024).toFixed(1) }} KB）</span>
+        </div>
+        <div v-else class="note-content" v-html="note.content" />
       </template>
     </div>
   </div>
@@ -53,5 +60,7 @@ onMounted(async () => {
 .share-body > h1 { font-size: 26px; margin: 0 0 10px; }
 .share-meta { font-size: 12px; color: var(--text-muted); margin-bottom: 26px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .share-body :deep(.note-content) { max-width: 860px; margin: 0 auto; }
+.share-file a { color: var(--primary); font-size: 16px; }
+.share-file span { font-size: 12px; color: var(--text-muted); }
 .share-tip { text-align: center; padding: 80px 0; color: var(--text-muted); }
 </style>

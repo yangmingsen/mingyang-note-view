@@ -2,9 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { state, formatDate, stripHtml } from '@/utils/app'
+import { noteIcon, noteIconClass } from '@/utils/fileIcon'
 
 const emit = defineEmits([
-  'select-note', 'create-note', 'open-folder', 'note-menu',
+  'select-note', 'create-note', 'open-folder', 'note-menu', 'list-context-menu',
   'back', 'search', 'restore-note', 'delete-permanent',
 ])
 
@@ -85,12 +86,13 @@ function summaryOf(note) {
         <Icon name="chevron-left" :size="15" />
       </button>
       <span class="list-title" :title="title">{{ title }}</span>
-      <button v-if="state.view !== 'trash'" class="icon-btn" title="新建笔记" @click="emit('create-note')">
+      <button v-if="state.view !== 'trash'" class="icon-btn" title="新建笔记" @click.stop="emit('create-note', $event)">
         <Icon name="file-text" :size="15" />
       </button>
     </div>
 
-    <div class="list-scroll">
+    <!-- 列表空白处右击：仿有道云的新建/上传菜单 -->
+    <div class="list-scroll" @contextmenu.prevent="emit('list-context-menu', $event)">
       <!-- 子文件夹 -->
       <template v-if="subFolders.length">
         <div
@@ -98,7 +100,7 @@ function summaryOf(note) {
           :key="folder.id"
           class="row folder-row"
           @click="emit('open-folder', folder)"
-          @contextmenu.prevent="emit('note-menu', $event, null, folder)"
+          @contextmenu.prevent.stop="emit('note-menu', $event, null, folder)"
         >
           <Icon name="folder" :size="17" class="row-folder-icon" />
           <div class="row-main">
@@ -115,9 +117,9 @@ function summaryOf(note) {
         class="row note-row"
         :class="{ active: state.currentNote?.id === note.id }"
         @click="emit('select-note', note)"
-        @contextmenu.prevent="emit('note-menu', $event, note, null)"
+        @contextmenu.prevent.stop="emit('note-menu', $event, note, null)"
       >
-        <Icon name="file-text" :size="17" class="row-note-icon" />
+        <component :is="noteIcon(note)" class="row-note-icon" :class="noteIconClass(note)" />
         <div class="row-main">
           <div class="row-title-line">
             <span class="row-title">{{ note.title || '无标题笔记' }}</span>
@@ -192,7 +194,15 @@ function summaryOf(note) {
 .row:hover { background: #f8f9fb; }
 .row.active { background: #eaf1ff; }
 .row-folder-icon { color: var(--folder-color); margin-top: 2px; }
-.row-note-icon { color: var(--note-color); margin-top: 2px; }
+.row-note-icon { color: var(--note-color); margin-top: 2px; font-size: 17px; }
+.row-note-icon.file-icon-pdf { color: #e05252; }
+.row-note-icon.file-icon-word { color: #3b78d8; }
+.row-note-icon.file-icon-excel { color: #1d9a6b; }
+.row-note-icon.file-icon-ppt { color: #e28a30; }
+.row-note-icon.file-icon-image { color: #9b6dd9; }
+.row-note-icon.file-icon-markdown { color: #4b7bd5; }
+.row-note-icon.file-icon-code { color: #5c826c; }
+.row-note-icon.file-icon-zip { color: #b58b35; }
 .row-main { flex: 1; min-width: 0; }
 .row-title-line { display: flex; align-items: center; gap: 5px; }
 .row-title { flex: 1; font-size: 13px; font-weight: 500; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

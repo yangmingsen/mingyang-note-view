@@ -5,7 +5,7 @@ import FolderTree from './FolderTree.vue'
 import { state, setLayout, userAvatar } from '@/utils/app'
 
 const emit = defineEmits([
-  'new-note', 'new-folder', 'select-view', 'select-folder', 'select-tag',
+  'new-note', 'new-file-note', 'new-folder', 'select-view', 'select-folder', 'select-tag',
   'new-tag', 'delete-tag', 'folder-menu', 'show-menu', 'logout',
   'open-profile', 'placeholder',
 ])
@@ -40,7 +40,10 @@ const layouts = [
 
 function onNewClick(ev) {
   emit('show-menu', ev, [
-    { label: '新建笔记', icon: 'file-text', action: () => emit('new-note') },
+    { label: '富文本笔记', icon: 'file-text', action: () => emit('new-note', 'rich_text') },
+    { label: 'Markdown 笔记', icon: 'code', action: () => emit('new-note', 'markdown') },
+    { divider: true },
+    { label: '上传文件', icon: 'attachment', action: () => emit('new-file-note') },
     { label: '新建文件夹', icon: 'folder-plus', action: () => emit('new-folder', null) },
   ])
 }
@@ -103,7 +106,7 @@ function onCompactNav(key) {
       </button>
     </div>
 
-    <button class="new-btn" @click="onNewClick">
+    <button class="new-btn" @click.stop="onNewClick">
       <Icon name="plus" :size="16" /> 新建
     </button>
 

@@ -36,10 +36,18 @@ export const api = {
   },
 
   // 通用文件上传（图片/附件）：返回 fileId/downloadUrl/viewUrl/accessUrl
-  async uploadFile(file) {
+  // bizType/bizId 会写入后端 t_file_resource，便于追溯资源归属
+  async uploadFile(file, { bizType, bizId } = {}) {
     const form = new FormData()
     form.append('file', file)
+    if (bizType) form.append('bizType', bizType)
+    if (bizId) form.append('bizId', bizId)
     const res = await request.post('/files/upload', form, { timeout: 120000 })
+    return res.data
+  },
+  // 查询当前用户上传的文件资源记录
+  async listFileResources(params = {}) {
+    const res = await request.get('/files/resources', { params })
     return res.data
   },
   // ===== 文件夹 =====
@@ -71,6 +79,11 @@ export const api = {
   },
   async createNote(payload) {
     const res = await request.post('/notes', payload)
+    return res.data
+  },
+  // 上传文件生成 file 类型笔记（FormData：file + folderId + 可选 title）
+  async createFileNote(formData) {
+    const res = await request.post('/notes/file', formData, { timeout: 120000 })
     return res.data
   },
   async updateNote(id, payload) {

@@ -4,15 +4,18 @@ import Icon from './Icon.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { state, formatDate, showToast } from '@/utils/app'
+import { fileCategory, fileIconFor } from '@/utils/fileIcon'
 
 const emit = defineEmits([
-  'content-change', 'manual-save', 'star-toggle', 'trash-note',
+  'content-change', 'file-change', 'manual-save', 'star-toggle', 'trash-note',
   'tags-change', 'share-change', 'more-menu',
 ])
 
 const titleRef = ref(null)
 const editorRef = ref(null)
 const titleText = ref('')
+const mdText = ref('') // Markdown 源码
+let loadingNote = false // 切换笔记时不触发自动保存
 const showTagModal = ref(false)
 const showShareModal = ref(false)
 const origin = window.location.origin
@@ -34,20 +37,46 @@ const gridCells = Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, i) => ({
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 const currentNote = computed(() => state.currentNote)
+const noteType = computed(() => currentNote.value?.noteType || 'rich_text')
+const fileUrl = computed(() => currentNote.value?.fileId
+  ? `/api/files/${encodeURIComponent(currentNote.value.fileId)}` : '')
+const fileIcon = computed(() => fileIconFor(fileCategory(
+  currentNote.value?.fileName || currentNote.value?.title || ''
+)))
+const fileSizeText = computed(() => {
+  const bytes = currentNote.value?.fileSize || 0
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+})
+
+// 上传时带上业务归属，后端会写入 t_file_resource
+function uploadCtx(bizType) {
+  return { bizType, bizId: currentNote.value?.id }
+}
 
 /* ===== 选区记忆：点击工具栏/弹层后仍能把内容插到原来的光标位置 ===== */
 let savedRange = null
 
 watch(() => currentNote.value?.id, async () => {
+  loadingNote = true
   await nextTick()
   savedRange = null
   activePopover.value = ''
   showTableGrid.value = false
   titleText.value = currentNote.value?.title || ''
-  if (editorRef.value) {
+  mdText.value = noteType.value === 'markdown' ? (currentNote.value?.content || '') : ''
+  if (noteType.value === 'rich_text' && editorRef.value) {
     editorRef.value.innerHTML = currentNote.value?.content || ''
   }
+  await nextTick()
+  loadingNote = false
 }, { immediate: true })
+
+// Markdown 内容随 v-model 变化进入自动保存链路
+watch(mdText, () => {
+  if (!loadingNote && noteType.value === 'markdown') onInput()
+})
 
 function saveSelection() {
   const sel = window.getSelection()
@@ -73,9 +102,90 @@ function restoreSelection() {
 }
 
 function onInput() {
-  emit('content-change', {
-    title: titleText.value,
-    content: editorRef.value?.innerHTML || '',
+  const type = noteType.value
+  const content = type === 'markdown'
+    ? mdText.value
+    : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
+  emit('content-change', { title: titleText.value, content, noteType: type })
+}
+
+// 兜底粘贴处理：若编辑器内置上传未接管，则在这里上传并插入 Markdown 图片语法
+function onMdPaste(e) {
+  if (e.defaultPrevented) return // 编辑器已处理
+  const items = e.clipboardData?.items
+  if (!items) return
+  const files = []
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) files.push(file)
+    }
+  }
+  if (!files.length) return
+  e.preventDefault()
+  const textarea = document.querySelector('.v-md-editor textarea')
+  const start = textarea?.selectionStart ?? mdText.value.length
+  const end = textarea?.selectionEnd ?? mdText.value.length
+  Promise.all(files.map(async (file) => {
+    try {
+      const res = await api.uploadFile(file, uploadCtx('markdown_image'))
+      return `![](${res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`})`
+    } catch (err) {
+      showToast('图片上传失败：' + (err.message || '未知错误'), 'error')
+      return ''
+    }
+  })).then((lines) => {
+    const insert = lines.filter(Boolean).join('\n')
+    if (!insert) return
+    const before = mdText.value.slice(0, start)
+    const after = mdText.value.slice(end)
+    const prefix = start > 0 && !before.endsWith('\n') ? '\n' : ''
+    const suffix = after && !after.startsWith('\n') ? '\n' : ''
+    mdText.value = before + prefix + insert + suffix + after
+    showToast('图片已插入')
+  })
+}
+
+// v-md-editor 的图片上传回调：粘贴/拖拽/工具栏选图都走文件服务器
+async function onMdUploadImage(event, insertImage, files) {
+  event?.preventDefault?.()
+  for (const file of files || []) {
+    if (!file.type?.startsWith('image/')) continue
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast('图片大小不能超过 20MB', 'error')
+      continue
+    }
+    showToast('图片上传中…')
+    try {
+      const res = await api.uploadFile(file, uploadCtx('markdown_image'))
+      const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+      insertImage?.({ url, alt: file.name, title: file.name })
+    } catch (e) {
+      showToast('图片上传失败：' + (e.message || '未知错误'), 'error')
+    }
+  }
+}
+
+// 替换文件笔记的二进制内容（fileId 写入 DB，文件仍在文件服务器）
+function replaceFile() {
+  pickFile('', async (file) => {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast('文件大小不能超过 20MB', 'error')
+      return
+    }
+    showToast('文件上传中…')
+    try {
+      const res = await api.uploadFile(file, uploadCtx('note_file'))
+      emit('file-change', {
+        title: file.name,
+        fileId: res.fileId,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type,
+      })
+    } catch (e) {
+      showToast('上传失败：' + (e.message || '未知错误'), 'error')
+    }
   })
 }
 
@@ -172,7 +282,7 @@ async function uploadAndInsertImage(file) {
   }
   showToast('图片上传中…')
   try {
-    const res = await api.uploadFile(file)
+    const res = await api.uploadFile(file, uploadCtx('editor_image'))
     const src = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
     const alt = escapeHtml((file.name || 'image').replace(/\.[^.]+$/, ''))
     insertHtml(`<img src="${src}" alt="${alt}" />`)
@@ -269,7 +379,7 @@ function insertAttachment() {
     }
     showToast('附件上传中…')
     try {
-      const res = await api.uploadFile(file)
+      const res = await api.uploadFile(file, uploadCtx('editor_attachment'))
       const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
       const name = escapeHtml(file.name || '附件')
       insertHtml(`<p><a class="note-attachment" href="${url}" target="_blank" rel="noopener" download="${name}">${name}</a></p>`)
@@ -361,8 +471,8 @@ const shareToken = computed(() => state.shareToken || '')
         </div>
       </div>
 
-      <!-- 富文本工具栏 -->
-      <div class="toolbar">
+      <!-- 富文本工具栏（仅富文本笔记显示；Markdown 使用自带工具栏） -->
+      <div v-if="noteType === 'rich_text'" class="toolbar">
         <button class="tb-btn" title="撤销" @mousedown.prevent @click="exec('undo')"><Icon name="undo" :size="15" /></button>
         <button class="tb-btn" title="重做" @mousedown.prevent @click="exec('redo')"><Icon name="redo" :size="15" /></button>
         <button class="tb-btn" title="清除格式" @mousedown.prevent @click="exec('removeFormat')"><Icon name="brush" :size="15" /></button>
@@ -467,8 +577,8 @@ const shareToken = computed(() => state.shareToken || '')
         </div>
       </div>
 
-      <!-- 编辑区 -->
-      <div class="editor-scroll" @click="editorRef?.focus()">
+      <!-- 富文本编辑区 -->
+      <div v-if="noteType === 'rich_text'" class="editor-scroll" @click="editorRef?.focus()">
         <div class="editor-meta">
           <span>{{ formatDate(currentNote.updateTime, true) }}</span>
           <span v-for="tid in noteTags" :key="tid" class="meta-tag">
@@ -487,6 +597,33 @@ const shareToken = computed(() => state.shareToken || '')
           @mouseup="saveSelection"
           @blur="saveSelection"
         />
+      </div>
+
+      <!-- Markdown 编辑区（v-md-editor，自带工具栏与预览；图片上传走文件服务器） -->
+      <div v-else-if="noteType === 'markdown'" class="md-wrap" @paste="onMdPaste">
+        <v-md-editor
+          v-model="mdText"
+          height="100%"
+          placeholder="在这里用 Markdown 记录..."
+          @upload-image="onMdUploadImage"
+        />
+      </div>
+
+      <!-- 文件类型笔记：二进制在文件服务器，这里只展示元数据和下载入口 -->
+      <div v-else-if="noteType === 'file'" class="editor-scroll">
+        <div class="editor-meta"><span>{{ formatDate(currentNote.updateTime, true) }}</span></div>
+        <div class="file-note-card">
+          <component :is="fileIcon" class="file-note-icon" />
+          <div class="file-note-main">
+            <div class="file-note-name">{{ currentNote.fileName || currentNote.title }}</div>
+            <div class="file-note-meta">{{ fileSizeText }} · {{ currentNote.fileType || '未知类型' }}</div>
+          </div>
+          <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>
+            打开 / 下载
+          </a>
+          <button class="btn btn-outline btn-sm" @click="replaceFile">替换文件</button>
+        </div>
+        <p class="file-note-tip">文件内容保存在文件服务器，笔记只保存 fileId 与元数据。</p>
       </div>
     </template>
 
@@ -639,6 +776,22 @@ const shareToken = computed(() => state.shareToken || '')
 .meta-tag { background: #f2f5fb; color: #6284c7; padding: 2px 7px; border-radius: 4px; }
 /* 正文不做居中小栏，铺满编辑区宽度（与有道云一致：左右只留少量内边距） */
 .note-content { width: 100%; max-width: none; margin: 0; min-height: 300px; outline: none; }
+
+/* Markdown 编辑器 */
+.md-wrap { flex: 1; min-height: 0; display: flex; width: 100%; }
+.md-wrap :deep(.v-md-editor) { flex: 1; min-height: 0; }
+
+/* 文件类型笔记 */
+.file-note-card {
+  display: flex; align-items: center; gap: 14px;
+  padding: 18px 20px; border: 1px solid var(--border);
+  border-radius: 8px; background: #fafbfc;
+}
+.file-note-icon { font-size: 36px; color: var(--primary); }
+.file-note-main { flex: 1; min-width: 0; }
+.file-note-name { font-size: 15px; font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-note-meta { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.file-note-tip { margin: 14px 2px; font-size: 12px; color: var(--text-muted); }
 
 .editor-empty {
   flex: 1; display: flex; flex-direction: column;

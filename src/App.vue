@@ -165,10 +165,13 @@ async function selectNote(note) {
   }
 }
 
-function onContentChange({ title, content }) {
+function onContentChange({ title, content, noteType }) {
   if (!state.currentNote) return
   state.currentNote.title = title
-  state.currentNote.content = content
+  if (noteType && noteType !== 'file') {
+    state.currentNote.noteType = noteType
+    state.currentNote.content = content ?? ''
+  }
   state.saveStatus = 'unsaved'
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => saveCurrentNote(), 1000)
@@ -180,13 +183,14 @@ async function saveCurrentNote() {
   if (!note) return
   state.saveStatus = 'saving'
   try {
-    const updated = await api.updateNote(note.id, {
-      title: note.title,
-      content: note.content,
-    })
+    const payload = { title: note.title, noteType: note.noteType || 'rich_text' }
+    // file 类型只改标题/文件夹，正文不回传（二进制在文件服务器）
+    if (payload.noteType !== 'file') payload.content = note.content ?? ''
+    const updated = await api.updateNote(note.id, payload)
     const idx = state.notes.findIndex((n) => n.id === note.id)
     if (idx !== -1) {
       state.notes[idx].title = updated.title
+      state.notes[idx].noteType = updated.noteType
       state.notes[idx].summary = updated.summary
       state.notes[idx].updateTime = updated.updateTime
       state.notes[idx].tagIds = updated.tagIds
@@ -201,26 +205,130 @@ async function saveCurrentNote() {
   }
 }
 
+// 替换 file 类型笔记的文件：更新 fileId 与元数据（二进制仍在文件服务器）
+async function onFileChange({ title, fileId, fileName, fileSize, fileType }) {
+  if (!state.currentNote) return
+  try {
+    const updated = await api.updateNote(state.currentNote.id, {
+      title, noteType: 'file', fileId, fileName, fileSize, fileType,
+    })
+    state.currentNote = updated
+    const idx = state.notes.findIndex((n) => n.id === updated.id)
+    if (idx !== -1) Object.assign(state.notes[idx], updated)
+    showToast('文件已替换')
+  } catch (e) {
+    showToast('替换失败：' + e.message, 'error')
+  }
+}
+
 async function flushSave() {
   if (state.saveStatus === 'unsaved') await saveCurrentNote()
 }
 
-async function createNote() {
+function createNoteMenu(ev) {
+  showMenu(ev, [
+    { label: '富文本笔记', icon: 'file-text', action: () => createNote('rich_text') },
+    { label: 'Markdown 笔记', icon: 'code', action: () => createNote('markdown') },
+    { divider: true },
+    { label: '上传文件', icon: 'attachment', action: () => uploadFileNote() },
+  ])
+}
+
+async function createNote(noteType = 'rich_text') {
   await flushSave()
   const folderId = state.view === 'folder' ? state.folderId : '0'
   try {
-    const note = await api.createNote({ title: '无标题笔记', content: '', folderId })
+    const note = await api.createNote({
+      title: noteType === 'markdown' ? '无标题 Markdown' : '无标题笔记',
+      noteType,
+      content: '',
+      folderId,
+    })
     await loadNotes()
     await loadFolders()
     state.currentNote = note
     state.shareToken = ''
     state.saveStatus = 'saved'
-    showToast('已新建笔记')
+    showToast(noteType === 'markdown' ? '已新建 Markdown 笔记' : '已新建笔记')
     await nextTick()
     document.querySelector('.title-input')?.focus()
   } catch (e) {
     showToast(e.message, 'error')
   }
+}
+
+// 上传任意文件作为 file 类型笔记：二进制存文件服务器，MySQL 只存 fileId
+function uploadFileNote() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.onchange = async () => {
+    const file = input.files?.[0]
+    if (!file) return
+    const form = new FormData()
+    form.append('file', file)
+    form.append('folderId', state.view === 'folder' ? state.folderId : '0')
+    showToast('文件上传中…')
+    try {
+      const note = await api.createFileNote(form)
+      await loadNotes()
+      await loadFolders()
+      state.currentNote = note
+      state.shareToken = ''
+      state.saveStatus = 'saved'
+      showToast('文件已上传')
+    } catch (e) {
+      showToast('上传失败：' + e.message, 'error')
+    }
+  }
+  input.click()
+}
+
+// 上传文件夹：批量为每个文件创建 file 类型笔记
+function uploadFolderNote() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.multiple = true
+  input.webkitdirectory = true
+  input.onchange = async () => {
+    const files = [...(input.files || [])]
+    if (!files.length) return
+    showToast(`正在上传 ${files.length} 个文件…`)
+    let ok = 0
+    for (const file of files) {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('folderId', state.view === 'folder' ? state.folderId : '0')
+      try {
+        await api.createFileNote(form)
+        ok++
+      } catch (e) {
+        showToast(`「${file.name}」上传失败：${e.message}`, 'error')
+      }
+    }
+    await Promise.all([loadNotes(), loadFolders()])
+    showToast(`已上传 ${ok} 个文件`)
+  }
+  input.click()
+}
+
+// 笔记列表空白处右击菜单（仿有道云）
+function showListMenu(ev) {
+  showMenu(ev, [
+    { label: '空白文档', icon: 'file-text', action: () => createNote('rich_text') },
+    { label: '从模板新建', icon: 'file-text', action: () => placeholderMenu('从模板新建') },
+    { label: '协同表格', icon: 'table', action: () => placeholderMenu('协同表格') },
+    { label: 'Markdown', icon: 'code', action: () => createNote('markdown') },
+    { label: '脑图', icon: 'share', action: () => placeholderMenu('脑图') },
+    { label: '流程图', icon: 'layout-three', action: () => placeholderMenu('流程图') },
+    { label: '白板', icon: 'edit', action: () => placeholderMenu('白板') },
+    { divider: true },
+    { label: 'Word转笔记', icon: 'import', action: () => placeholderMenu('Word转笔记') },
+    { divider: true },
+    { label: '文件夹', icon: 'folder-plus', action: () => createFolder(null) },
+    { divider: true },
+    { label: '上传文件', icon: 'attachment', action: () => uploadFileNote() },
+    { label: '上传文件夹', icon: 'folder', action: () => uploadFolderNote() },
+  ])
 }
 
 async function trashNote(note) {
@@ -524,6 +632,7 @@ async function logout() {
     <SideBar
       v-if="state.layout !== 'one'"
       @new-note="createNote"
+      @new-file-note="uploadFileNote"
       @new-folder="createFolder"
       @select-view="selectView"
       @select-folder="selectFolder"
@@ -541,7 +650,8 @@ async function logout() {
       v-if="state.layout !== 'one'"
       ref="noteListRef"
       @select-note="selectNote"
-      @create-note="createNote"
+      @create-note="createNoteMenu"
+      @list-context-menu="showListMenu"
       @open-folder="selectFolder"
       @note-menu="noteMenu"
       @back="back"
@@ -552,6 +662,7 @@ async function logout() {
 
     <NoteEditor
       @content-change="onContentChange"
+      @file-change="onFileChange"
       @manual-save="saveCurrentNote"
       @star-toggle="toggleStar"
       @tags-change="changeTags"
