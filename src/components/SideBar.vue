@@ -2,11 +2,12 @@
 import { ref, computed } from 'vue'
 import Icon from './Icon.vue'
 import FolderTree from './FolderTree.vue'
-import { state, setLayout } from '@/utils/app'
+import { state, setLayout, userAvatar } from '@/utils/app'
 
 const emit = defineEmits([
   'new-note', 'new-folder', 'select-view', 'select-folder', 'select-tag',
   'new-tag', 'delete-tag', 'folder-menu', 'show-menu', 'logout',
+  'open-profile', 'placeholder',
 ])
 
 const showFolderTree = ref(true)
@@ -29,7 +30,8 @@ const compactNav = [
   { key: 'trash', label: '回收站', icon: 'trash' },
 ]
 
-const userInitial = computed(() => (state.user?.nickname || state.user?.username || '我').slice(0, 1))
+const avatarUrl = computed(() => userAvatar())
+const userNickname = computed(() => state.user?.nickname || state.user?.username || '我')
 const layouts = [
   { key: 'three', icon: 'layout-three', title: '三栏布局' },
   { key: 'two', icon: 'layout-two', title: '两栏布局' },
@@ -45,10 +47,16 @@ function onNewClick(ev) {
 
 function onAvatarClick(ev) {
   emit('show-menu', ev, [
-    { label: state.user?.nickname || '我的账号', icon: 'user', disabled: true },
+    { label: '消息通知', icon: 'bell', action: () => emit('placeholder', '消息通知') },
+    { label: '个人信息', icon: 'user', action: () => emit('open-profile') },
+    { label: '主题模式', icon: 'moon', arrow: true, action: () => emit('placeholder', '主题模式') },
+    { label: '账号设置', icon: 'settings', arrow: true, action: () => emit('open-profile') },
+    { divider: true },
+    { label: '导入笔记', icon: 'import', action: () => emit('placeholder', '导入笔记') },
+    { label: '帮助中心', icon: 'help', action: () => emit('placeholder', '帮助中心') },
     { divider: true },
     { label: '退出登录', icon: 'logout', danger: true, action: () => emit('logout') },
-  ])
+  ], ev.currentTarget)
 }
 
 function toggleFolderTree() {
@@ -90,11 +98,9 @@ function onCompactNav(key) {
   <!-- ===== 三栏：完整文字侧边栏 ===== -->
   <aside v-if="state.layout === 'three'" class="sidebar full">
     <div class="user-area">
-      <button class="avatar" title="账号菜单" @click="onAvatarClick">{{ userInitial }}</button>
-      <div class="user-meta">
-        <span class="nickname">{{ state.user?.nickname || state.user?.username }}</span>
-        <span class="vip-badge"><Icon name="crown" :size="11" filled /> 开通会员</span>
-      </div>
+      <button class="avatar" title="账号菜单" @click.stop="onAvatarClick">
+        <img :src="avatarUrl" :alt="userNickname" />
+      </button>
     </div>
 
     <button class="new-btn" @click="onNewClick">
@@ -168,10 +174,6 @@ function onCompactNav(key) {
     </div>
 
     <div class="sidebar-footer">
-      <div class="footer-links">
-        <button><Icon name="monitor" :size="13" /> 官网</button>
-        <button><Icon name="download" :size="13" /> 客户端下载</button>
-      </div>
       <div class="layout-switch">
         <button v-for="l in layouts" :key="l.key" :title="l.title"
                 :class="{ active: state.layout === l.key }" @click="setLayout(l.key)">
@@ -183,8 +185,9 @@ function onCompactNav(key) {
 
   <!-- ===== 两栏：窄图标侧边栏 ===== -->
   <aside v-else class="sidebar compact">
-    <button class="avatar small" title="账号菜单" @click="onAvatarClick">{{ userInitial }}</button>
-    <span class="mini-vip" title="开通会员"><Icon name="crown" :size="11" filled /></span>
+    <button class="avatar small" title="账号菜单" @click.stop="onAvatarClick">
+      <img :src="avatarUrl" :alt="userNickname" />
+    </button>
     <button class="plus-square" title="新建" @click.stop="onNewClick">
       <Icon name="plus" :size="18" />
     </button>
@@ -198,8 +201,6 @@ function onCompactNav(key) {
     </div>
 
     <div class="compact-footer">
-      <button title="官网"><Icon name="monitor" :size="16" /></button>
-      <button title="客户端下载"><Icon name="download" :size="16" /></button>
       <div class="layout-switch vertical">
         <button v-for="l in layouts" :key="l.key" :title="l.title"
                 :class="{ active: state.layout === l.key }" @click="setLayout(l.key)">
@@ -255,23 +256,16 @@ function onCompactNav(key) {
 .sidebar.full { width: 198px; }
 .sidebar.compact { width: 56px; align-items: center; position: relative; z-index: 20; }
 
-.user-area { display: flex; align-items: center; gap: 10px; padding: 20px 14px 12px; }
+.user-area { display: flex; align-items: center; justify-content: center; padding: 22px 14px 14px; }
 .avatar {
-  width: 36px; height: 36px; border-radius: 50%; flex: none;
-  background: linear-gradient(135deg, #ffb199, #ff7a7a);
-  color: #fff; font-size: 15px; font-weight: 600;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 8px rgba(255, 122, 122, 0.28);
+  width: 48px; height: 48px; border-radius: 50%; flex: none; overflow: hidden;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  transition: box-shadow 0.15s;
 }
-.avatar.small { width: 32px; height: 32px; margin-top: 16px; font-size: 13px; }
-.user-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.nickname { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vip-badge {
-  display: inline-flex; align-items: center; gap: 3px;
-  font-size: 10px; color: #b07d2b; background: #fdf1d8;
-  padding: 1px 5px; border-radius: 3px; width: fit-content;
-}
-.mini-vip { color: #d59b3c; margin-top: 2px; }
+.avatar:hover { box-shadow: 0 3px 14px rgba(0, 0, 0, 0.18); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.small { width: 34px; height: 34px; margin-top: 16px; border-width: 1px; }
 
 .new-btn {
   display: flex; align-items: center; justify-content: center; gap: 5px;
@@ -331,9 +325,6 @@ function onCompactNav(key) {
 .tag-add:hover { color: var(--primary); }
 
 .sidebar-footer { border-top: 1px solid var(--border); padding: 8px 12px 10px; }
-.footer-links { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.footer-links button { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted); }
-.footer-links button:hover { color: var(--primary); }
 .layout-switch { display: flex; align-items: center; gap: 2px; justify-content: center; }
 .layout-switch button {
   width: 26px; height: 22px; border-radius: 4px;
@@ -343,8 +334,6 @@ function onCompactNav(key) {
 .layout-switch button.active { color: var(--primary); background: var(--primary-light); }
 .layout-switch.vertical { flex-direction: column; }
 .compact-footer { margin-top: auto; padding: 8px 0 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; border-top: 1px solid var(--border); }
-.compact-footer > button { width: 30px; height: 28px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); border-radius: 5px; }
-.compact-footer > button:hover { background: var(--bg-hover); color: var(--text-main); }
 .compact-nav { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; width: 100%; align-items: center; }
 .compact-nav button {
   width: 36px; height: 34px; border-radius: 7px;

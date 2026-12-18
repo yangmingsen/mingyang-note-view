@@ -6,6 +6,7 @@ import ShareView from './components/ShareView.vue'
 import SideBar from './components/SideBar.vue'
 import NoteList from './components/NoteList.vue'
 import NoteEditor from './components/NoteEditor.vue'
+import ProfileModal from './components/ProfileModal.vue'
 import { api } from './api'
 import {
   state, setLayout, showToast, toast, pad,
@@ -17,6 +18,7 @@ const noteListRef = ref(null)
 let saveTimer = null
 
 const menu = reactive({ show: false, x: 0, y: 0, items: [] })
+const showProfile = ref(false)
 const dialog = reactive({
   show: false, title: '', label: '', value: '', placeholder: '', confirmText: '确定', select: false, options: [], onConfirm: null,
 })
@@ -444,11 +446,17 @@ function editorMoreMenu(ev) {
 }
 
 // ===== 通用菜单 / 弹窗 / 快捷键 =====
-function showMenu(ev, items) {
-  const x = Math.min(ev.clientX, window.innerWidth - 180)
-  const y = Math.min(ev.clientY, window.innerHeight - items.length * 34 - 20)
-  menu.x = Math.max(6, x)
-  menu.y = Math.max(6, y)
+function showMenu(ev, items, anchorEl) {
+  let x = ev.clientX
+  let y = ev.clientY
+  if (anchorEl) {
+    const rect = anchorEl.getBoundingClientRect()
+    x = rect.left
+    y = rect.bottom + 6
+  }
+  const menuHeight = items.length * 34 + 16
+  menu.x = Math.max(6, Math.min(x, window.innerWidth - 220))
+  menu.y = Math.max(6, Math.min(y, window.innerHeight - menuHeight - 12))
   menu.items = items
   menu.show = true
 }
@@ -486,6 +494,15 @@ function onKeydown(e) {
   }
 }
 
+function openProfile() {
+  menu.show = false
+  showProfile.value = true
+}
+
+function placeholderMenu(label) {
+  showToast(`${label}功能规划中`)
+}
+
 async function logout() {
   await flushSave()
   api.logout()
@@ -516,6 +533,8 @@ async function logout() {
       @folder-menu="folderMenu"
       @show-menu="showMenu"
       @logout="logout"
+      @open-profile="openProfile"
+      @placeholder="placeholderMenu"
     />
 
     <NoteList
@@ -550,7 +569,7 @@ async function logout() {
     </div>
   </div>
 
-  <!-- 通用右键菜单 -->
+  <!-- 通用菜单（头像下拉 / 右键菜单） -->
   <div v-if="menu.show" class="pop-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
     <template v-for="(item, idx) in menu.items" :key="idx">
       <div v-if="item.divider" class="pop-menu-divider" />
@@ -558,9 +577,13 @@ async function logout() {
               @click="menu.show = false; item.action?.()">
         <Icon v-if="item.icon" :name="item.icon" :size="14" />
         <span>{{ item.label }}</span>
+        <Icon v-if="item.arrow" name="chevron-right" :size="13" class="pop-menu-arrow" />
       </button>
     </template>
   </div>
+
+  <!-- 个人资料弹窗 -->
+  <ProfileModal :show="showProfile" @close="showProfile = false" />
 
   <!-- 通用输入/选择弹窗 -->
   <div v-if="dialog.show" class="modal-mask" @click.self="dialog.show = false">
@@ -594,6 +617,8 @@ async function logout() {
 .app-shell { display: flex; width: 100%; height: 100%; overflow: hidden; }
 .dialog-label { margin: 4px 0 14px; font-size: 13px; color: var(--text-sub); line-height: 1.6; }
 .modal-body .input { margin: 6px 0 10px; }
+
+.pop-menu-arrow { margin-left: auto; opacity: 0.55; }
 
 .one-layout-expand {
   position: fixed;

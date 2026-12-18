@@ -100,8 +100,8 @@ input, textarea { outline: none; }
 .pop-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 152px;
-  padding: 5px;
+  min-width: 176px;
+  padding: 6px;
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 8px;

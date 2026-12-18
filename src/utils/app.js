@@ -1,7 +1,19 @@
 import { reactive } from 'vue'
 import { getToken } from '@/api/request'
+import defaultAvatar from '@/assets/avatar-default.png'
 
 const LAYOUT_KEY = 'mingyang_note_layout'
+
+// 默认头像资源；用户上传/设置后 state.user.avatar 会保存服务端返回的头像地址
+export const DEFAULT_AVATAR = defaultAvatar
+
+/**
+ * 统一解析当前用户头像：优先后端 avatar 字段，为空时回退默认头像。
+ * 后续接入头像上传：上传拿到 URL 后写入 state.user.avatar（或调用 api.updateProfile({ avatar: url })）即可全局生效。
+ */
+export function userAvatar(user = state.user) {
+  return user?.avatar || DEFAULT_AVATAR
+}
 
 export const state = reactive({
   token: getToken(),
