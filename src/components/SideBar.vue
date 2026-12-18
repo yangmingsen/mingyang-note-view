@@ -112,8 +112,11 @@ function onCompactNav(key) {
         <Icon :name="item.icon" :size="16" /> <span>{{ item.label }}</span>
       </button>
 
-      <button class="nav-item" :class="{ active: state.view === 'folder' }" @click="toggleFolderTree">
-        <Icon name="folder" :size="16" /> <span>我的文件夹</span>
+      <button class="nav-item folder-root" @click="toggleFolderTree">
+        <span class="root-arrow" :class="{ open: showFolderTree }">
+          <Icon name="chevron-right" :size="12" />
+        </span>
+        <Icon name="folder" :size="15" /> <span>我的文件夹</span>
       </button>
       <FolderTree
         v-show="showFolderTree"
@@ -296,6 +299,16 @@ function onCompactNav(key) {
 .nav-item.active { background: var(--bg-active); color: var(--primary); font-weight: 500; }
 .nav-item .y-icon { color: #8f959e; }
 .nav-item.active .y-icon { color: var(--primary); }
+
+/* 「我的文件夹」作为目录树根标题：三角与一级目录对齐（同级缩进） */
+.nav-item.folder-root { padding-left: 0; gap: 4px; }
+.root-arrow {
+  width: 14px; height: 18px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+.root-arrow.open { transform: rotate(90deg); }
 
 .tag-list { margin: 0 8px 4px 30px; }
 .tag-item {

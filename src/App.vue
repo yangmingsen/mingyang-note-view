@@ -124,7 +124,6 @@ async function selectFolder(folder) {
   state.tagId = null
   state.tagName = ''
   state.keyword = ''
-  if (!state.expandedFolders.includes(folder.id)) state.expandedFolders.push(folder.id)
   state.currentNote = null
   state.shareToken = ''
   await loadNotes()
