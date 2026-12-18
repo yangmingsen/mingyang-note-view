@@ -8,11 +8,17 @@ const LAYOUT_KEY = 'mingyang_note_layout'
 export const DEFAULT_AVATAR = defaultAvatar
 
 /**
- * 统一解析当前用户头像：优先后端 avatar 字段，为空时回退默认头像。
- * 后续接入头像上传：上传拿到 URL 后写入 state.user.avatar（或调用 api.updateProfile({ avatar: url })）即可全局生效。
+ * 统一解析当前用户头像。
+ * 后端 user.avatar 现在保存的是文件服务器返回的 fileId（随机 UUID），
+ * 通过 /api/files/{fileId} 流式访问；同时兼容历史 http(s)/data URL。
  */
 export function userAvatar(user = state.user) {
-  return user?.avatar || DEFAULT_AVATAR
+  const avatar = user?.avatar
+  if (!avatar) return DEFAULT_AVATAR
+  // 完整 URL 或 dataURL：直接使用
+  if (/^(https?:\/\/|data:|blob:)/i.test(avatar)) return avatar
+  // 其余按文件服务器 fileId 处理
+  return `/api/files/${encodeURIComponent(avatar)}`
 }
 
 export const state = reactive({

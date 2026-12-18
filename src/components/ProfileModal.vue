@@ -16,7 +16,8 @@ const form = ref({
   regionCity: '',
   signature: '',
 })
-const previewAvatar = ref('')
+const previewAvatar = ref('')      // 上传后后端返回的访问地址（/api/files/{fileId}）
+const uploadingAvatar = ref(false)
 const saving = ref(false)
 const fileInput = ref(null)
 
@@ -60,37 +61,44 @@ function pickAvatar() {
   fileInput.value?.click()
 }
 
-function onAvatarFile(e) {
+async function onAvatarFile(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
-  if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
-    showToast('仅支持 JPG、PNG、GIF 格式', 'error')
+  if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+    showToast('仅支持 JPG、PNG、GIF、WEBP 格式', 'error')
     return
   }
-  if (file.size > 2 * 1024 * 1024) {
-    showToast('图片大小需小于 2MB', 'error')
+  if (file.size > 5 * 1024 * 1024) {
+    showToast('图片大小需小于 5MB', 'error')
     return
   }
-  const reader = new FileReader()
-  reader.onload = () => {
-    previewAvatar.value = reader.result
-    showToast('头像预览已更新，云端上传存储规划中')
+  uploadingAvatar.value = true
+  try {
+    const res = await api.uploadAvatar(file)
+    // fileId 已写入后端 user.avatar；预览改用文件服务器访问地址
+    Object.assign(state.user, res.user)
+    previewAvatar.value = res.accessUrl || userAvatar(state.user)
+    showToast('头像已上传')
+  } catch (err) {
+    showToast(err.message || '头像上传失败', 'error')
+  } finally {
+    uploadingAvatar.value = false
   }
-  reader.readAsDataURL(file)
 }
 
 async function save() {
   saving.value = true
   try {
-    const updated = await api.updateProfile({
+    const payload = {
       nickname: form.value.nickname.trim() || state.user?.username,
-      avatar: previewAvatar.value || state.user?.avatar || '',
       gender: form.value.gender,
       regionProvince: form.value.regionProvince,
       regionCity: form.value.regionCity,
       signature: form.value.signature,
-    })
+    }
+    // 头像在选图时已通过 /api/auth/avatar 上传并落库，无需随资料再次提交
+    const updated = await api.updateProfile(payload)
     Object.assign(state.user, updated)
     previewAvatar.value = ''
     showToast('个人信息已保存')
@@ -115,9 +123,9 @@ async function save() {
           <span class="profile-label">头像</span>
           <img class="profile-avatar" :src="displayedAvatar" alt="头像" />
           <div class="avatar-upload">
-            <button class="btn btn-outline btn-sm" @click="pickAvatar">上传新头像</button>
-            <small>支持 JPG、PNG、GIF 格式，小于 2MB</small>
-            <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/gif" hidden @change="onAvatarFile" />
+            <button class="btn btn-outline btn-sm" :disabled="uploadingAvatar" @click="pickAvatar">{{ uploadingAvatar ? '上传中…' : '上传新头像' }}</button>
+            <small>支持 JPG、PNG、GIF、WEBP，小于 5MB</small>
+            <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden @change="onAvatarFile" />
           </div>
         </div>
 

@@ -20,6 +20,13 @@ export const api = {
     const res = await request.put('/auth/profile', payload)
     return res.data
   },
+  // 上传头像（fileId 会写入 user.avatar，返回 fileId/downloadUrl/viewUrl/accessUrl/user）
+  async uploadAvatar(file) {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await request.post('/auth/avatar', form)
+    return res.data
+  },
   async updateLayout(layoutMode) {
     const res = await request.put('/auth/layout', { layoutMode })
     return res.data
