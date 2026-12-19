@@ -6,12 +6,13 @@ import Icon from './Icon.vue'
 import CodeViewer from './CodeViewer.vue'
 import ImageViewer from './ImageViewer.vue'
 import PdfViewer from './PdfViewer.vue'
+import OfficeViewer from './OfficeViewer.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
 import { fileCategory } from '@/utils/fileIcon'
-import { pdfPreviewMaxMB } from '@/config/systemConfig'
+import { pdfPreviewMaxMB, officePreviewMaxMB } from '@/config/systemConfig'
 
 const emit = defineEmits([
   'content-change', 'file-change', 'manual-save', 'star-toggle', 'trash-note',
@@ -71,12 +72,31 @@ const pdfTooLarge = computed(() => {
 })
 const pdfLimitMB = computed(() => pdfPreviewMaxMB())
 
+// Office 类型笔记（docx/xlsx/xls/pptx）走 OfficeViewer；老格式 doc/ppt 纯前端不支持，只给下载入口。
+// 超过系统参数上限（默认 50MB）同样不预览，只给下载入口。
+const officeCategory = computed(() => noteType.value === 'file'
+  ? fileCategory(currentNote.value?.fileName || currentNote.value?.title || '') : '')
+const officeKind = computed(() => ({ word: 'word', excel: 'excel', ppt: 'ppt' }[officeCategory.value] || ''))
+// 老格式不支持在线预览：doc（非 docx）、ppt（非 pptx）、xls（BIFF 二进制，exceljs 底层不支持，会报 zip 错误）
+const officeUnsupported = computed(() => {
+  if (noteType.value !== 'file') return false
+  const ext = String(currentNote.value?.fileName || currentNote.value?.title || '').toLowerCase().split('.').pop()
+  return ext === 'doc' || ext === 'ppt' || ext === 'xls'
+})
+const isOfficeNote = computed(() => !!officeKind.value && !officeUnsupported.value)
+const officeMaxBytes = computed(() => officePreviewMaxMB() * 1024 * 1024)
+const officeTooLarge = computed(() => {
+  const size = Number(currentNote.value?.fileSize || 0)
+  return size > 0 && size > officeMaxBytes.value
+})
+const officeLimitMB = computed(() => officePreviewMaxMB())
+
 // file 类型笔记的文本预览：null=尚未加载/不支持，对象={text:true,...}
 const textPreview = ref(null)
 const textLoading = ref(false)
 async function loadTextPreview() {
   const note = currentNote.value
-  if (!note || note.noteType !== 'file' || !note.fileId || isImageNote.value || isPdfNote.value) { textPreview.value = null; return }
+  if (!note || note.noteType !== 'file' || !note.fileId || isImageNote.value || isPdfNote.value || officeKind.value) { textPreview.value = null; return }
   textLoading.value = true
   textPreview.value = null
   try {
@@ -704,6 +724,22 @@ const shareToken = computed(() => state.shareToken || '')
           <div v-else-if="isPdfNote && pdfTooLarge" class="file-note-placeholder not-support">
             <div class="warn-icon">!</div>
             <p>该 PDF 超过 {{ pdfLimitMB }} MB，暂不支持在线预览</p>
+            <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>打开 / 下载</a>
+          </div>
+          <OfficeViewer
+            v-else-if="isOfficeNote && !officeTooLarge"
+            :src="fileUrl"
+            :file-name="currentNote.fileName || currentNote.title"
+            :kind="officeKind"
+          />
+          <div v-else-if="officeUnsupported" class="file-note-placeholder not-support">
+            <div class="warn-icon">!</div>
+            <p>该格式（{{ (currentNote.fileName || currentNote.title || '').split('.').pop().toUpperCase() }}）暂不支持在线预览，请下载后查看</p>
+            <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>打开 / 下载</a>
+          </div>
+          <div v-else-if="officeKind && officeTooLarge" class="file-note-placeholder not-support">
+            <div class="warn-icon">!</div>
+            <p>该文档超过 {{ officeLimitMB }} MB，暂不支持在线预览</p>
             <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>打开 / 下载</a>
           </div>
           <div v-else-if="textLoading" class="file-note-placeholder">

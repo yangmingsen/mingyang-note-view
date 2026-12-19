@@ -8,6 +8,7 @@ import { api } from '@/api'
  */
 const DEFAULTS = {
   'pdf.preview.max-size-mb': 50,
+  'office.preview.max-size-mb': 50,
 }
 
 let configs = {}
@@ -39,4 +40,9 @@ export function getNumberConfig(key) {
 /** PDF 预览最大文件大小（MB） */
 export function pdfPreviewMaxMB() {
   return getNumberConfig('pdf.preview.max-size-mb')
+}
+
+/** Office 预览最大文件大小（MB） */
+export function officePreviewMaxMB() {
+  return getNumberConfig('office.preview.max-size-mb')
 }
