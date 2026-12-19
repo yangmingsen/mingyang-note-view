@@ -4,10 +4,12 @@ import { MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import CodeViewer from './CodeViewer.vue'
+import ImageViewer from './ImageViewer.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
+import { fileCategory } from '@/utils/fileIcon'
 
 const emit = defineEmits([
   'content-change', 'file-change', 'manual-save', 'star-toggle', 'trash-note',
@@ -53,13 +55,16 @@ const currentNote = computed(() => state.currentNote)
 const noteType = computed(() => currentNote.value?.noteType || 'rich_text')
 const fileUrl = computed(() => currentNote.value?.fileId
   ? apiUrl(`/files/${encodeURIComponent(currentNote.value.fileId)}`) : '')
+// 图片类型笔记走 ImageViewer，不走文本探测
+const isImageNote = computed(() => noteType.value === 'file'
+  && fileCategory(currentNote.value?.fileName || currentNote.value?.title || '') === 'image')
 
 // file 类型笔记的文本预览：null=尚未加载/不支持，对象={text:true,...}
 const textPreview = ref(null)
 const textLoading = ref(false)
 async function loadTextPreview() {
   const note = currentNote.value
-  if (!note || note.noteType !== 'file' || !note.fileId) { textPreview.value = null; return }
+  if (!note || note.noteType !== 'file' || !note.fileId || isImageNote.value) { textPreview.value = null; return }
   textLoading.value = true
   textPreview.value = null
   try {
@@ -677,7 +682,12 @@ const shareToken = computed(() => state.shareToken || '')
           <div class="editor-meta"><span>{{ formatDate(currentNote.updateTime, true) }}</span></div>
         </div>
         <div class="file-note-body">
-          <div v-if="textLoading" class="file-note-placeholder">
+          <ImageViewer
+            v-if="isImageNote"
+            :src="fileUrl"
+            :file-name="currentNote.fileName || currentNote.title"
+          />
+          <div v-else-if="textLoading" class="file-note-placeholder">
             <Icon name="cloud" :size="30" />
             <p>正在读取文件内容…</p>
           </div>
