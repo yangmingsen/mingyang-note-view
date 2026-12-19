@@ -63,6 +63,11 @@ export const api = {
     const res = await request.get('/files/resources', { params })
     return res.data
   },
+  // 读取文件笔记的文本预览：{text, content, language, truncated, fileName, source}
+  async fileTextPreview(fileId, name) {
+    const res = await request.get(`/files/${encodeURIComponent(fileId)}/text`, { params: { name: name || '' } })
+    return res.data
+  },
   // ===== 文件夹 =====
   async folderTree() {
     const res = await request.get('/folders/tree')

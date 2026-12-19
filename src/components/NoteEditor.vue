@@ -3,11 +3,11 @@ import { ref, watch, nextTick, computed, onMounted, onUnmounted } from 'vue'
 import { MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
+import CodeViewer from './CodeViewer.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
-import { fileCategory, fileIconFor } from '@/utils/fileIcon'
 
 const emit = defineEmits([
   'content-change', 'file-change', 'manual-save', 'star-toggle', 'trash-note',
@@ -53,16 +53,24 @@ const currentNote = computed(() => state.currentNote)
 const noteType = computed(() => currentNote.value?.noteType || 'rich_text')
 const fileUrl = computed(() => currentNote.value?.fileId
   ? apiUrl(`/files/${encodeURIComponent(currentNote.value.fileId)}`) : '')
-const fileIcon = computed(() => fileIconFor(fileCategory(
-  currentNote.value?.fileName || currentNote.value?.title || ''
-)))
-const fileSizeText = computed(() => {
-  const bytes = currentNote.value?.fileSize || 0
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-})
 
+// file 类型笔记的文本预览：null=尚未加载/不支持，对象={text:true,...}
+const textPreview = ref(null)
+const textLoading = ref(false)
+async function loadTextPreview() {
+  const note = currentNote.value
+  if (!note || note.noteType !== 'file' || !note.fileId) { textPreview.value = null; return }
+  textLoading.value = true
+  textPreview.value = null
+  try {
+    const res = await api.fileTextPreview(note.fileId, note.fileName || note.title || '')
+    textPreview.value = res?.text ? res : null
+  } catch (_) {
+    textPreview.value = null
+  } finally {
+    textLoading.value = false
+  }
+}
 // 上传时带上业务归属，后端会写入 t_file_resource
 function uploadCtx(bizType) {
   return { bizType, bizId: currentNote.value?.id }
@@ -98,6 +106,7 @@ watch(() => currentNote.value?.id, async () => {
   await nextTick()
   loadingNote = false
   if (noteType.value === 'markdown') enterMdPreviewOnly()
+  if (noteType.value === 'file') loadTextPreview()
 }, { immediate: true })
 
 // Markdown 内容随 v-model 变化进入自动保存链路
@@ -201,29 +210,6 @@ async function onMdUploadImage(files, callback) {
 // md-editor-v3 工具栏「保存」按钮：(text, htmlPromise) → 触发与页面保存按钮一致的手动保存
 function onMdSave() {
   emit('manual-save')
-}
-
-// 替换文件笔记的二进制内容（fileId 写入 DB，文件仍在文件服务器）
-function replaceFile() {
-  pickFile('', async (file) => {
-    if (file.size > MAX_UPLOAD_BYTES) {
-      showToast('文件大小不能超过 20MB', 'error')
-      return
-    }
-    showToast('文件上传中…')
-    try {
-      const res = await api.uploadFile(file, uploadCtx('note_file'))
-      emit('file-change', {
-        title: file.name,
-        fileId: res.fileId,
-        fileName: file.name,
-        fileSize: file.size,
-        fileType: file.type,
-      })
-    } catch (e) {
-      showToast('上传失败：' + (e.message || '未知错误'), 'error')
-    }
-  })
 }
 
 function exec(cmd, value = null) {
@@ -493,9 +479,9 @@ const shareToken = computed(() => state.shareToken || '')
           placeholder="无标题笔记"
           @input="onInput"
         />
-        <span class="save-status" :class="state.saveStatus">{{ saveStatusText }}</span>
+        <span v-if="noteType !== 'file'" class="save-status" :class="state.saveStatus">{{ saveStatusText }}</span>
         <div class="top-actions">
-          <button class="btn btn-primary btn-sm save-btn" @click="emit('manual-save')">
+          <button v-if="noteType !== 'file'" class="btn btn-primary btn-sm save-btn" @click="emit('manual-save')">
             <Icon name="save" :size="13" /> 保存
           </button>
           <button class="icon-btn" :class="{ active: !!currentNote.starred }" title="加星"
@@ -650,21 +636,29 @@ const shareToken = computed(() => state.shareToken || '')
         />
       </div>
 
-      <!-- 文件类型笔记：二进制在文件服务器，这里只展示元数据和下载入口 -->
-      <div v-else-if="noteType === 'file'" class="editor-scroll">
-        <div class="editor-meta"><span>{{ formatDate(currentNote.updateTime, true) }}</span></div>
-        <div class="file-note-card">
-          <component :is="fileIcon" class="file-note-icon" />
-          <div class="file-note-main">
-            <div class="file-note-name">{{ currentNote.fileName || currentNote.title }}</div>
-            <div class="file-note-meta">{{ fileSizeText }} · {{ currentNote.fileType || '未知类型' }}</div>
-          </div>
-          <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>
-            打开 / 下载
-          </a>
-          <button class="btn btn-outline btn-sm" @click="replaceFile">替换文件</button>
+      <!-- 文件类型笔记：只读预览，文本文件直接展示内容（代码高亮），二进制展示不支持占位 -->
+      <div v-else-if="noteType === 'file'" class="file-note-pane">
+        <div class="file-note-head">
+          <div class="editor-meta"><span>{{ formatDate(currentNote.updateTime, true) }}</span></div>
         </div>
-        <p class="file-note-tip">文件内容保存在文件服务器，笔记只保存 fileId 与元数据。</p>
+        <div class="file-note-body">
+          <div v-if="textLoading" class="file-note-placeholder">
+            <Icon name="cloud" :size="30" />
+            <p>正在读取文件内容…</p>
+          </div>
+          <CodeViewer
+            v-else-if="textPreview"
+            :content="textPreview.content"
+            :language="textPreview.language"
+            :file-name="textPreview.fileName"
+            :truncated="textPreview.truncated"
+          />
+          <div v-else class="file-note-placeholder not-support">
+            <div class="warn-icon">!</div>
+            <p>暂时不支持该文件内容的展示.</p>
+            <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>打开 / 下载</a>
+          </div>
+        </div>
       </div>
     </template>
 
@@ -823,17 +817,21 @@ const shareToken = computed(() => state.shareToken || '')
 .md-wrap :deep(.md-editor) { flex: 1; min-height: 0; }
 .md-wrap :deep(.md-editor-content) { flex: 1; min-height: 0; }
 
-/* 文件类型笔记 */
-.file-note-card {
-  display: flex; align-items: center; gap: 14px;
-  padding: 18px 20px; border: 1px solid var(--border);
-  border-radius: 8px; background: #fafbfc;
+/* 文件笔记：头部信息 + 正文查看区 */
+.file-note-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 20px 36px 24px; }
+.file-note-head { flex: none; }
+.file-note-body { flex: 1; min-height: 0; margin-top: 16px; display: flex; }
+.file-note-body > * { flex: 1; min-width: 0; }
+.file-note-placeholder {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; color: #f0ad4e; border: 1px dashed var(--border-strong); border-radius: 8px;
 }
-.file-note-icon { font-size: 36px; color: var(--primary); }
-.file-note-main { flex: 1; min-width: 0; }
-.file-note-name { font-size: 15px; font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-note-meta { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
-.file-note-tip { margin: 14px 2px; font-size: 12px; color: var(--text-muted); }
+.file-note-placeholder p { margin: 0; font-size: 13.5px; color: var(--text-main); }
+.file-note-placeholder span { font-size: 11.5px; color: var(--text-muted); }
+.file-note-placeholder.not-support .warn-icon {
+  width: 46px; height: 46px; display: flex; align-items: center; justify-content: center;
+  font-size: 26px; font-weight: 700; color: #fff; background: #f5a623; border-radius: 50%;
+}
 
 .editor-empty {
   flex: 1; display: flex; flex-direction: column;
