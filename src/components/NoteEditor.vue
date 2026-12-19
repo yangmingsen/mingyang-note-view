@@ -1,5 +1,7 @@
 <script setup>
 import { ref, watch, nextTick, computed, onMounted, onUnmounted } from 'vue'
+import { MdEditor } from 'md-editor-v3'
+import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
@@ -13,6 +15,7 @@ const emit = defineEmits([
 
 const titleRef = ref(null)
 const editorRef = ref(null)
+const mdWrapRef = ref(null)
 const titleText = ref('')
 const mdText = ref('') // Markdown 源码
 let loadingNote = false // 切换笔记时不触发自动保存
@@ -36,6 +39,15 @@ const gridCells = Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, i) => ({
 // 单文件大小上限与后端保持一致（20MB）
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
+// md-editor-v3 工具栏：保留组件完整能力（格式/插入/撤销/目录/预览/分屏/主题/全屏/保存等）
+const mdToolbars = [
+  'bold', 'underline', 'italic', 'strikeThrough', '-',
+  'title', 'sub', 'sup', 'quote', 'unorderedList', 'orderedList', 'task', '-',
+  'codeRow', 'code', 'link', 'image', 'table', 'mermaid', 'katex', '-',
+  'revoke', 'next', 'save', '=',
+  'prettier', 'pageFullscreen', 'fullscreen', 'preview', 'previewOnly', 'htmlPreview', 'catalog',
+]
+
 const currentNote = computed(() => state.currentNote)
 const noteType = computed(() => currentNote.value?.noteType || 'rich_text')
 const fileUrl = computed(() => currentNote.value?.fileId
@@ -58,6 +70,19 @@ function uploadCtx(bizType) {
 /* ===== 选区记忆：点击工具栏/弹层后仍能把内容插到原来的光标位置 ===== */
 let savedRange = null
 
+// 打开 Markdown 笔记默认进入「仅预览」模式（像阅读一样），需要编辑时点工具栏「预览」按钮切回分栏。
+// 组件的 togglePreviewOnly 未在实例上暴露，改为点击工具栏「仅预览」按钮；带重试等待组件挂载完成。
+function enterMdPreviewOnly(tries = 8) {
+  if (noteType.value !== 'markdown') return
+  const root = mdWrapRef.value
+  const btn = root?.querySelector('.md-editor-toolbar-item[title="仅预览"]')
+  if (btn) {
+    if (!btn.classList.contains('md-editor-toolbar-active')) btn.click()
+    return
+  }
+  if (tries > 0) setTimeout(() => enterMdPreviewOnly(tries - 1), 60)
+}
+
 watch(() => currentNote.value?.id, async () => {
   loadingNote = true
   await nextTick()
@@ -71,6 +96,7 @@ watch(() => currentNote.value?.id, async () => {
   }
   await nextTick()
   loadingNote = false
+  if (noteType.value === 'markdown') enterMdPreviewOnly()
 }, { immediate: true })
 
 // Markdown 内容随 v-model 变化进入自动保存链路
@@ -123,7 +149,7 @@ function onMdPaste(e) {
   }
   if (!files.length) return
   e.preventDefault()
-  const textarea = document.querySelector('.v-md-editor textarea')
+  const textarea = document.querySelector('.md-wrap textarea')
   const start = textarea?.selectionStart ?? mdText.value.length
   const end = textarea?.selectionEnd ?? mdText.value.length
   Promise.all(files.map(async (file) => {
@@ -146,9 +172,10 @@ function onMdPaste(e) {
   })
 }
 
-// v-md-editor 的图片上传回调：粘贴/拖拽/工具栏选图都走文件服务器
-async function onMdUploadImage(event, insertImage, files) {
-  event?.preventDefault?.()
+// md-editor-v3 的图片上传回调（onUploadImg）：粘贴/拖拽/工具栏选图都走文件服务器。
+// 新签名为 (files, callback)，callback 接收 {url, alt, title}[] 后由编辑器自动插入。
+async function onMdUploadImage(files, callback) {
+  const inserted = []
   for (const file of files || []) {
     if (!file.type?.startsWith('image/')) continue
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -159,11 +186,20 @@ async function onMdUploadImage(event, insertImage, files) {
     try {
       const res = await api.uploadFile(file, uploadCtx('markdown_image'))
       const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
-      insertImage?.({ url, alt: file.name, title: file.name })
+      inserted.push({ url, alt: file.name, title: file.name })
     } catch (e) {
       showToast('图片上传失败：' + (e.message || '未知错误'), 'error')
     }
   }
+  if (inserted.length) {
+    callback?.(inserted)
+    showToast('图片已插入')
+  }
+}
+
+// md-editor-v3 工具栏「保存」按钮：(text, htmlPromise) → 触发与页面保存按钮一致的手动保存
+function onMdSave() {
+  emit('manual-save')
 }
 
 // 替换文件笔记的二进制内容（fileId 写入 DB，文件仍在文件服务器）
@@ -599,13 +635,17 @@ const shareToken = computed(() => state.shareToken || '')
         />
       </div>
 
-      <!-- Markdown 编辑区（v-md-editor，自带工具栏与预览；图片上传走文件服务器） -->
-      <div v-else-if="noteType === 'markdown'" class="md-wrap" @paste="onMdPaste">
-        <v-md-editor
+      <!-- Markdown 编辑区（md-editor-v3，自带工具栏与预览；图片上传走文件服务器） -->
+      <div v-else-if="noteType === 'markdown'" ref="mdWrapRef" class="md-wrap" @paste="onMdPaste">
+        <MdEditor
           v-model="mdText"
-          height="100%"
+          :toolbars="mdToolbars"
+          preview-theme="github"
+          language="zh-CN"
           placeholder="在这里用 Markdown 记录..."
-          @upload-image="onMdUploadImage"
+          style="height: 100%"
+          @on-upload-img="onMdUploadImage"
+          @on-save="onMdSave"
         />
       </div>
 
@@ -777,9 +817,10 @@ const shareToken = computed(() => state.shareToken || '')
 /* 正文不做居中小栏，铺满编辑区宽度（与有道云一致：左右只留少量内边距） */
 .note-content { width: 100%; max-width: none; margin: 0; min-height: 300px; outline: none; }
 
-/* Markdown 编辑器 */
+/* Markdown 编辑器（md-editor-v3） */
 .md-wrap { flex: 1; min-height: 0; display: flex; width: 100%; }
-.md-wrap :deep(.v-md-editor) { flex: 1; min-height: 0; }
+.md-wrap :deep(.md-editor) { flex: 1; min-height: 0; }
+.md-wrap :deep(.md-editor-content) { flex: 1; min-height: 0; }
 
 /* 文件类型笔记 */
 .file-note-card {

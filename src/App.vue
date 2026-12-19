@@ -764,8 +764,8 @@ function isEditableTarget(el) {
   const tag = el.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
   if (el.isContentEditable) return true
-  // v-md-editor 等自定义编辑器内部
-  if (el.closest && el.closest('.v-md-editor, [contenteditable="true"]')) return true
+  // md-editor-v3 等自定义编辑器内部
+  if (el.closest && el.closest('.md-editor, [contenteditable="true"]')) return true
   return false
 }
 
@@ -792,17 +792,30 @@ function looksLikeCode(text) {
   return weak.filter((re) => re.test(sample)).length >= 2
 }
 
-// 代码类粘贴内容包成 txt 围栏，避免 Markdown 把 <script>、{{ }} 等当普通文本渲染
+// 猜测代码语言：让 md-editor-v3 / highlight.js 按语言高亮（代码块内标签不会被渲染，安全）
+function detectCodeLanguage(text) {
+  const s = text.slice(0, 4000)
+  if (/<\s*(template|script|style)\b/i.test(s)) return 'html'
+  if (/<\/?[a-zA-Z][\w-]*[\s/>]/.test(s)) return 'html'
+  if (/^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER)\b/im.test(s)) return 'sql'
+  if (/^\s*(?:package|public|private|protected|class|interface)\b/m.test(s)) return 'java'
+  if (/^\s*(?:def|import)\b/m.test(s) && /:\s*$/m.test(s)) return 'python'
+  if (/^\s*#include\s*</m.test(s)) return 'cpp'
+  if (/\b(?:interface|enum|=>|async\s+function|const\s+\w+\s*=)/.test(s)) return 'javascript'
+  return 'txt'
+}
+
+// 代码类粘贴内容包成带语言标记的围栏，避免 Markdown 把 <script>、{{ }} 当普通文本渲染，同时启用语法高亮
 function wrapPastedText(text) {
   const raw = String(text).replace(/\r\n/g, '\n').replace(/\s+$/, '')
   if (!looksLikeCode(raw)) return raw
   let maxBackticks = 0
   for (const m of raw.matchAll(/`+/g)) maxBackticks = Math.max(maxBackticks, m[0].length)
   const fence = '`'.repeat(Math.max(3, maxBackticks + 1))
-  return `${fence}txt\n${raw}\n${fence}`
+  return `${fence}${detectCodeLanguage(raw)}\n${raw}\n${fence}`
 }
 
-// 粘贴纯文本：创建 Markdown 笔记存数据库；代码自动包成 txt 代码块，标题用未命名+时间戳
+// 粘贴纯文本：创建 Markdown 笔记存数据库；代码自动包成带语言标记的代码块，标题用未命名+时间戳
 async function createNoteFromPastedText(text) {
   const content = wrapPastedText(text)
   if (!content.trim()) return

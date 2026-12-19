@@ -1,5 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
+import { MdPreview } from 'md-editor-v3'
+import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import { api } from '@/api'
 import { formatDate } from '@/utils/app'
@@ -36,7 +38,7 @@ onMounted(async () => {
       <template v-else-if="note">
         <h1>{{ note.title }}</h1>
         <div class="share-meta">最后更新：{{ formatDate(note.updateTime, true) }}</div>
-        <v-md-preview v-if="note.noteType === 'markdown'" :text="note.content || ''" />
+        <MdPreview v-if="note.noteType === 'markdown'" :model-value="note.content || ''" preview-theme="github" language="zh-CN" />
         <div v-else-if="note.noteType === 'file' && note.fileId" class="share-file">
           <a :href="`/api/files/${encodeURIComponent(note.fileId)}`" target="_blank" rel="noopener" download>
             {{ note.fileName || note.title }}
