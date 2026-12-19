@@ -89,6 +89,7 @@ onMounted(async () => {
   window.addEventListener('note:unauthorized', onUnauthorized)
   document.addEventListener('click', closeMenu)
   document.addEventListener('keydown', onKeydown)
+  document.addEventListener('paste', onGlobalPaste)
 
   const params = new URLSearchParams(window.location.search)
   const share = params.get('share')
@@ -121,6 +122,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('note:unauthorized', onUnauthorized)
   document.removeEventListener('click', closeMenu)
   document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('paste', onGlobalPaste)
 })
 
 function onUnauthorized() {
@@ -347,56 +349,120 @@ async function createNote(noteType = 'rich_text') {
   }
 }
 
-// 上传任意文件作为 file 类型笔记：二进制存文件服务器，MySQL 只存 fileId
+// 在文件夹树中查找某节点下的同名子文件夹
+function findChildFolder(parentId, name) {
+  const siblings = parentId === '0'
+    ? state.folders
+    : (function find(list) {
+        for (const f of list) {
+          if (f.id === parentId) return f.children || []
+          const hit = find(f.children || [])
+          if (hit) return hit
+        }
+        return null
+      })(state.folders) || []
+  return siblings.find((f) => f.name === name) || null
+}
+
+// 按相对路径逐级确保文件夹存在，返回文件应放入的 folderId。
+// pathSegments 形如 ['mingyang-note-view', 'src', 'api', 'index.js']，最后一段是文件名。
+// cache: key = 父 folderId + '|' + 目录名，值 = folderId，避免重复建同名目录。
+async function ensureFolderPath(pathSegments, rootFolderId, cache) {
+  let parentId = rootFolderId
+  // 最后一段是文件名，不建文件夹
+  for (let i = 0; i < pathSegments.length - 1; i++) {
+    const seg = pathSegments[i]
+    if (!seg) continue
+    const key = parentId + '|' + seg
+    if (cache.has(key)) {
+      parentId = cache.get(key)
+      continue
+    }
+    let folder = findChildFolder(parentId, seg)
+    if (!folder) {
+      folder = await api.createFolder({ name: seg, parentId })
+      // 同步进内存树，保证后续 findChildFolder 能找到
+      const children = parentId === '0'
+        ? state.folders
+        : (function find(list) {
+            for (const f of list) {
+              if (f.id === parentId) { f.children = f.children || []; return f.children }
+              const hit = find(f.children || [])
+              if (hit) return hit
+            }
+            return null
+          })(state.folders)
+      if (children) children.push({ ...folder, children: [] })
+    }
+    cache.set(key, folder.id)
+    parentId = folder.id
+  }
+  return parentId
+}
+
+// 批量上传：统一走 POST /api/notes/file，由后端识别 Markdown 并解析文本入库；
+// 其余文件由后端存文件服务器生成 file 笔记。rebuildTree=true 时按 webkitRelativePath 重建目录。
+async function processUploadFiles(files, rebuildTree = false) {
+  if (!files.length) return
+  await flushSave()
+  const rootFolderId = state.view === 'folder' ? state.folderId : '0'
+  const folderCache = new Map()
+  showToast(`正在处理 ${files.length} 个文件…`)
+  let ok = 0, mdCount = 0, fileCount = 0, firstNote = null
+  for (const file of files) {
+    try {
+      // 确定该文件归属的 folderId
+      let folderId = rootFolderId
+      if (rebuildTree) {
+        const rel = file.webkitRelativePath || file.name || ''
+        const segs = rel.split('/').filter(Boolean)
+        folderId = await ensureFolderPath(segs, rootFolderId, folderCache)
+      }
+      // 后端按扩展名/MIME/文本内容识别 Markdown：解析为笔记存库，不进文件服务器；
+      // 其余文件存文件服务器，MySQL 只存 fileId。前端不再自己读 md 内容。
+      const form = new FormData()
+      form.append('file', file)
+      form.append('folderId', folderId)
+      const note = await api.createFileNote(form)
+      if (note?.noteType === 'markdown') mdCount++
+      else fileCount++
+      if (!firstNote) firstNote = note
+      ok++
+    } catch (e) {
+      showToast(`「${file.name}」上传失败：${e.message}`, 'error')
+    }
+  }
+  await Promise.all([loadNotes(), loadFolders()])
+  if (firstNote) {
+    state.currentNote = firstNote
+    state.shareToken = ''
+    state.saveStatus = 'saved'
+  }
+  const parts = [`已上传 ${ok}/${files.length} 个文件`]
+  if (mdCount) parts.push(`${mdCount} 个 Markdown 已转为笔记`)
+  if (fileCount) parts.push(`${fileCount} 个文件已存云端`)
+  showToast(parts.join('，'))
+}
+
+// 上传本地文件（支持多选）
 function uploadFileNote() {
   const input = document.createElement('input')
   input.type = 'file'
+  input.multiple = true
   input.onchange = async () => {
-    const file = input.files?.[0]
-    if (!file) return
-    const form = new FormData()
-    form.append('file', file)
-    form.append('folderId', state.view === 'folder' ? state.folderId : '0')
-    showToast('文件上传中…')
-    try {
-      const note = await api.createFileNote(form)
-      await loadNotes()
-      await loadFolders()
-      state.currentNote = note
-      state.shareToken = ''
-      state.saveStatus = 'saved'
-      showToast('文件已上传')
-    } catch (e) {
-      showToast('上传失败：' + e.message, 'error')
-    }
+    await processUploadFiles([...(input.files || [])], false)
   }
   input.click()
 }
 
-// 上传文件夹：批量为每个文件创建 file 类型笔记
+// 上传文件夹：按 webkitRelativePath 重建多级目录结构（md 转笔记，其余存文件服务器）
 function uploadFolderNote() {
   const input = document.createElement('input')
   input.type = 'file'
   input.multiple = true
   input.webkitdirectory = true
   input.onchange = async () => {
-    const files = [...(input.files || [])]
-    if (!files.length) return
-    showToast(`正在上传 ${files.length} 个文件…`)
-    let ok = 0
-    for (const file of files) {
-      const form = new FormData()
-      form.append('file', file)
-      form.append('folderId', state.view === 'folder' ? state.folderId : '0')
-      try {
-        await api.createFileNote(form)
-        ok++
-      } catch (e) {
-        showToast(`「${file.name}」上传失败：${e.message}`, 'error')
-      }
-    }
-    await Promise.all([loadNotes(), loadFolders()])
-    showToast(`已上传 ${ok} 个文件`)
+    await processUploadFiles([...(input.files || [])], true)
   }
   input.click()
 }
@@ -689,6 +755,73 @@ function onKeydown(e) {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
     e.preventDefault()
     noteListRef.value?.focusSearch()
+  }
+}
+
+// 焦点是否在可输入/可编辑区域（这些区域的粘贴交给它们自己处理，避免冲突）
+function isEditableTarget(el) {
+  if (!el) return false
+  const tag = el.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (el.isContentEditable) return true
+  // v-md-editor 等自定义编辑器内部
+  if (el.closest && el.closest('.v-md-editor, [contenteditable="true"]')) return true
+  return false
+}
+
+// 从粘贴的首行文本生成标题：去掉 Markdown 常见前缀，过长截断，避免超过库里 title 的长度
+function titleFromPastedText(text) {
+  const firstLine = String(text).split(/\r?\n/).map((line) => line.trim()).find(Boolean) || ''
+  const cleaned = firstLine
+    .replace(/^#{1,6}\s*/, '')
+    .replace(/^[-*+]\s+/, '')
+    .replace(/^>\s*/, '')
+    .replace(/[*`_~]/g, '')
+    .trim()
+  return (cleaned.length > 48 ? cleaned.slice(0, 48) + '…' : cleaned) || '无标题 Markdown'
+}
+
+// 粘贴纯文本：创建 Markdown 笔记存数据库，正文原文保留，可继续用 Markdown 编辑器编辑
+async function createNoteFromPastedText(text) {
+  const content = String(text)
+  if (!content.trim()) return
+  await flushSave()
+  const folderId = state.view === 'folder' ? state.folderId : '0'
+  try {
+    const note = await api.createNote({
+      title: titleFromPastedText(content),
+      noteType: 'markdown',
+      content,
+      folderId,
+    })
+    await Promise.all([loadNotes(), loadFolders()])
+    state.currentNote = note
+    state.shareToken = ''
+    state.saveStatus = 'saved'
+    showToast('已从剪贴板创建 Markdown 笔记')
+    await nextTick()
+    document.querySelector('.title-input')?.focus()
+  } catch (e) {
+    showToast('粘贴建笔记失败：' + e.message, 'error')
+  }
+}
+
+// 全局粘贴：列表区域（或页面非输入区）Ctrl+V 时自动处理剪贴板内容。
+// 有文件就上传（md 转笔记），否则纯文本直接建可编辑的 Markdown 笔记。
+// 从资源管理器复制文件后焦点常在 body，因此挂在 document 上；编辑器/搜索框内粘贴不拦截。
+function onGlobalPaste(e) {
+  if (!state.token || shareTokenFromUrl.value) return
+  if (isEditableTarget(e.target)) return
+  const files = [...(e.clipboardData?.files || [])]
+  if (files.length) {
+    e.preventDefault()
+    processUploadFiles(files, false) // 放到当前文件夹；md 自动转为可编辑的 Markdown 笔记
+    return
+  }
+  const text = e.clipboardData?.getData('text/plain') || ''
+  if (text.trim()) {
+    e.preventDefault()
+    createNoteFromPastedText(text)
   }
 }
 
