@@ -348,7 +348,7 @@ function onCompactNav(key) {
 .layout-switch { display: flex; align-items: center; gap: 2px; justify-content: center; }
 .layout-switch button {
   width: 26px; height: 22px; border-radius: 4px;
-  display: flex; align-items: center; justify-content: center; color: #9aa0a8;
+  display: flex; align-items: center; justify-content: center; color: var(--text-sub);
 }
 .layout-switch button:hover { background: var(--bg-hover); color: var(--text-main); }
 .layout-switch button.active { color: var(--primary); background: var(--primary-light); }

@@ -45,6 +45,10 @@ body.with-bg {
   --bg-hover: rgba(255, 255, 255, 0.62);
   --bg-active: rgba(255, 255, 255, 0.78);
   --bg-panel: rgba(255, 255, 255, var(--bg-panel-alpha, 0.5));
+  /* 背景模式下文字加深为纯深色（对齐参考图），去掉发白的灰色次要文字 */
+  --text-main: #14181d;
+  --text-sub: #2b3037;
+  --text-muted: #4a5058;
 }
 body.with-bg .app-shell > .sidebar,
 body.with-bg .app-shell > .note-list,
@@ -59,17 +63,18 @@ body.with-bg .app-shell > .editor-pane {
   -webkit-backdrop-filter: blur(var(--bg-blur, 0px));
   backdrop-filter: blur(var(--bg-blur, 0px));
 }
-body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: rgba(50, 56, 64, 0.92); }
-body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: rgba(50, 56, 64, 0.94); text-shadow: 0 1px 3px rgba(255, 255, 255, 0.7); }
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: var(--text-main); }
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: var(--text-main); }
 body.with-bg .app-shell { position: relative; z-index: 1; }
 
-/* 面板文字轻微白色描边，0.5 蒙版下已较清晰，仅作兜底 */
+/* 参考图为纯深色文字、无描边——去掉白色 text-shadow 避免字体发白模糊 */
 body.with-bg .app-shell > .sidebar,
-body.with-bg .app-shell > .note-list {
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
-}
-body.with-bg .app-shell > .sidebar .icon-btn,
-body.with-bg .app-shell > .note-list .icon-btn { text-shadow: none; }
+body.with-bg .app-shell > .note-list,
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty,
+body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { text-shadow: none; }
+
+/* 背景模式下搜索框占位文字也加深，避免发白 */
+body.with-bg .note-list .search-box input::placeholder { color: var(--text-muted); }
 
 /* 背景模式下去掉笔记列表的逐行分隔线，避免看起来像一格一格的表格 */
 body.with-bg .note-list .row { border-bottom-color: transparent; }
