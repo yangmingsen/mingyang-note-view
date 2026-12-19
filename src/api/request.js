@@ -11,8 +11,26 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY)
 }
 
+// 后端 API 根地址：由 .env.development / .env.production 的 VITE_API_BASE_URL 注入
+// 开发环境 http://api.notev2test.yms.top/api；生产环境 http://api.notev2.yms.top/api
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
+
+/**
+ * 把以 / 开头的后端资源路径拼成完整访问地址。
+ * 用于 img src / a href / Markdown 图片等不经过 axios baseURL 的场景，
+ * 保证头像、背景图、正文图片、附件下载在 dev/prod 都指向同一 API 域名。
+ * 已是完整 URL（http(s)/data/blob）则原样返回。
+ */
+export function apiUrl(path) {
+  if (!path) return path
+  if (/^(https?:\/\/|data:|blob:)/i.test(path)) return path
+  const base = API_BASE_URL.replace(/\/$/, '')
+  const p = path.startsWith('/') ? path : `/${path}`
+  return `${base}${p}`
+}
+
 const request = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  baseURL: API_BASE_URL,
   timeout: 20000,
 })
 

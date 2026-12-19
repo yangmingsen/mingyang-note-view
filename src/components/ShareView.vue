@@ -4,6 +4,7 @@ import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import { api } from '@/api'
+import { apiUrl } from '@/api/request'
 import { formatDate } from '@/utils/app'
 
 const props = defineProps({ token: { type: String, required: true } })
@@ -40,7 +41,7 @@ onMounted(async () => {
         <div class="share-meta">最后更新：{{ formatDate(note.updateTime, true) }}</div>
         <MdPreview v-if="note.noteType === 'markdown'" :model-value="note.content || ''" preview-theme="github" language="zh-CN" />
         <div v-else-if="note.noteType === 'file' && note.fileId" class="share-file">
-          <a :href="`/api/files/${encodeURIComponent(note.fileId)}`" target="_blank" rel="noopener" download>
+          <a :href="apiUrl(`/files/${encodeURIComponent(note.fileId)}`)" target="_blank" rel="noopener" download>
             {{ note.fileName || note.title }}
           </a>
           <span v-if="note.fileSize">（{{ (note.fileSize / 1024).toFixed(1) }} KB）</span>

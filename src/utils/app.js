@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { getToken } from '@/api/request'
+import { getToken, apiUrl } from '@/api/request'
 import defaultAvatar from '@/assets/avatar-default.png'
 
 const LAYOUT_KEY = 'mingyang_note_layout'
@@ -51,7 +51,7 @@ export function userAvatar(user = state.user) {
   // 完整 URL 或 dataURL：直接使用
   if (/^(https?:\/\/|data:|blob:)/i.test(avatar)) return avatar
   // 其余按文件服务器 fileId 处理
-  return `/api/files/${encodeURIComponent(avatar)}`
+  return apiUrl(`/files/${encodeURIComponent(avatar)}`)
 }
 
 /**
@@ -64,7 +64,7 @@ export function userBackground(user = state.user) {
   if (bg === 'none') return ''
   if (!bg) return DEFAULT_BACKGROUND
   if (/^(https?:\/\/|data:|blob:)/i.test(bg)) return bg
-  return `/api/files/${encodeURIComponent(bg)}`
+  return apiUrl(`/files/${encodeURIComponent(bg)}`)
 }
 
 export const state = reactive({

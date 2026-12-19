@@ -5,6 +5,7 @@ import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
+import { apiUrl } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
 import { fileCategory, fileIconFor } from '@/utils/fileIcon'
 
@@ -51,7 +52,7 @@ const mdToolbars = [
 const currentNote = computed(() => state.currentNote)
 const noteType = computed(() => currentNote.value?.noteType || 'rich_text')
 const fileUrl = computed(() => currentNote.value?.fileId
-  ? `/api/files/${encodeURIComponent(currentNote.value.fileId)}` : '')
+  ? apiUrl(`/files/${encodeURIComponent(currentNote.value.fileId)}`) : '')
 const fileIcon = computed(() => fileIconFor(fileCategory(
   currentNote.value?.fileName || currentNote.value?.title || ''
 )))
@@ -155,7 +156,7 @@ function onMdPaste(e) {
   Promise.all(files.map(async (file) => {
     try {
       const res = await api.uploadFile(file, uploadCtx('markdown_image'))
-      return `![](${res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`})`
+      return `![](${res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)})`
     } catch (err) {
       showToast('图片上传失败：' + (err.message || '未知错误'), 'error')
       return ''
@@ -185,7 +186,7 @@ async function onMdUploadImage(files, callback) {
     showToast('图片上传中…')
     try {
       const res = await api.uploadFile(file, uploadCtx('markdown_image'))
-      const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+      const url = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
       inserted.push({ url, alt: file.name, title: file.name })
     } catch (e) {
       showToast('图片上传失败：' + (e.message || '未知错误'), 'error')
@@ -319,7 +320,7 @@ async function uploadAndInsertImage(file) {
   showToast('图片上传中…')
   try {
     const res = await api.uploadFile(file, uploadCtx('editor_image'))
-    const src = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+    const src = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
     const alt = escapeHtml((file.name || 'image').replace(/\.[^.]+$/, ''))
     insertHtml(`<img src="${src}" alt="${alt}" />`)
     showToast('图片已插入')
@@ -416,7 +417,7 @@ function insertAttachment() {
     showToast('附件上传中…')
     try {
       const res = await api.uploadFile(file, uploadCtx('editor_attachment'))
-      const url = res.accessUrl || `/api/files/${encodeURIComponent(res.fileId)}`
+      const url = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
       const name = escapeHtml(file.name || '附件')
       insertHtml(`<p><a class="note-attachment" href="${url}" target="_blank" rel="noopener" download="${name}">${name}</a></p>`)
       showToast('附件已插入')
