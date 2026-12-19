@@ -769,27 +769,48 @@ function isEditableTarget(el) {
   return false
 }
 
-// 从粘贴的首行文本生成标题：去掉 Markdown 常见前缀，过长截断，避免超过库里 title 的长度
-function titleFromPastedText(text) {
-  const firstLine = String(text).split(/\r?\n/).map((line) => line.trim()).find(Boolean) || ''
-  const cleaned = firstLine
-    .replace(/^#{1,6}\s*/, '')
-    .replace(/^[-*+]\s+/, '')
-    .replace(/^>\s*/, '')
-    .replace(/[*`_~]/g, '')
-    .trim()
-  return (cleaned.length > 48 ? cleaned.slice(0, 48) + '…' : cleaned) || '无标题 Markdown'
+// 粘贴建笔记的标题：未命名 + 当前时间 yyyyMMddHHmmss
+function untitledPastedTitle() {
+  const d = new Date()
+  return `未命名${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
 }
 
-// 粘贴纯文本：创建 Markdown 笔记存数据库，正文原文保留，可继续用 Markdown 编辑器编辑
+// 粗判是否为代码：命中 script/import/function 等强特征，或多个代码符号特征
+function looksLikeCode(text) {
+  const sample = text.slice(0, 4000)
+  const strong = [
+    /<\s*script\b/i,
+    /<\/?[a-zA-Z][\w-]*[\s/>]/,
+    /^\s*(?:import|from|package|using|public|private|protected|class|interface|function|def|var|let|const|struct|enum)\b/m,
+    /^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER)\b/im,
+    /#include\s*</,
+  ]
+  if (strong.some((re) => re.test(sample))) return true
+  const weak = [
+    /=>/, /[{};]/, /\{\{[^}]+\}\}/, /\/\*[\s\S]*?\*\//, /^\s*[@#]\w+/m,
+  ]
+  return weak.filter((re) => re.test(sample)).length >= 2
+}
+
+// 代码类粘贴内容包成 txt 围栏，避免 Markdown 把 <script>、{{ }} 等当普通文本渲染
+function wrapPastedText(text) {
+  const raw = String(text).replace(/\r\n/g, '\n').replace(/\s+$/, '')
+  if (!looksLikeCode(raw)) return raw
+  let maxBackticks = 0
+  for (const m of raw.matchAll(/`+/g)) maxBackticks = Math.max(maxBackticks, m[0].length)
+  const fence = '`'.repeat(Math.max(3, maxBackticks + 1))
+  return `${fence}txt\n${raw}\n${fence}`
+}
+
+// 粘贴纯文本：创建 Markdown 笔记存数据库；代码自动包成 txt 代码块，标题用未命名+时间戳
 async function createNoteFromPastedText(text) {
-  const content = String(text)
+  const content = wrapPastedText(text)
   if (!content.trim()) return
   await flushSave()
   const folderId = state.view === 'folder' ? state.folderId : '0'
   try {
     const note = await api.createNote({
-      title: titleFromPastedText(content),
+      title: untitledPastedTitle(),
       noteType: 'markdown',
       content,
       folderId,
