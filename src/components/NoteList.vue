@@ -94,9 +94,6 @@ function summaryOf(note) {
         <Icon name="chevron-left" :size="15" />
       </button>
       <span class="list-title" :title="title">{{ title }}</span>
-      <button v-if="state.view !== 'trash'" class="icon-btn" title="新建笔记" @click.stop="emit('create-note', $event)">
-        <Icon name="file-text" :size="15" />
-      </button>
     </div>
 
     <!-- 列表空白处右击：仿有道云的新建/上传菜单 -->
@@ -183,13 +180,14 @@ function summaryOf(note) {
 .clear-btn { display: inline-flex; color: var(--text-muted); }
 
 .list-title-bar {
-  display: flex; align-items: center; gap: 4px;
-  padding: 6px 12px 8px;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  padding: 6px 34px 8px;
   border-bottom: 1px solid var(--border);
 }
-.back-btn { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-sub); border-radius: 4px; }
+.back-btn { position: absolute; left: 12px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-sub); border-radius: 4px; }
 .back-btn:hover { background: var(--bg-hover); }
-.list-title { flex: 1; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 
 .list-scroll { flex: 1; overflow-y: auto; }
 .row {
