@@ -1018,6 +1018,8 @@ async function logout() {
       @restore-note="restoreNote"
       @delete-permanent="deletePermanent"
       @files-drop="onFilesDrop"
+      @folders-changed="onFoldersChanged"
+      @notes-moved="onNotesMoved"
     />
 
     <NoteEditor

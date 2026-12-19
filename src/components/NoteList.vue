@@ -1,19 +1,24 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
-import { state, formatDate, stripHtml } from '@/utils/app'
+import { state, formatDate, stripHtml, showToast } from '@/utils/app'
 import { noteIcon, noteIconClass } from '@/utils/fileIcon'
-import { startDrag, clearDrag, dragState } from '@/utils/dragState'
+import { startDrag, clearDrag, dragState, buildBlockedIds } from '@/utils/dragState'
+import { api } from '@/api'
 
 const emit = defineEmits([
   'select-note', 'create-note', 'open-folder', 'note-menu', 'list-context-menu',
   'back', 'search', 'restore-note', 'delete-permanent', 'files-drop',
+  'notes-moved', 'folders-changed',
 ])
 
 const searchInput = ref(null)
 const localKeyword = ref(state.keyword)
 
+// 文件夹行：单击仅选中高亮，双击才进入（仿有道云）
+const selectedFolderId = ref(null)
 watch(() => state.keyword, (v) => { localKeyword.value = v })
+watch(() => [state.view, state.folderId], () => { selectedFolderId.value = null })
 
 let timer = null
 function onSearchInput() {
@@ -83,6 +88,62 @@ function onFolderDragStart(folder, ev) {
 }
 function onDragEnd() {
   clearDrag()
+  listDropFolderId.value = null
+}
+
+/* ===== 列表区内拖动移动：文件夹行作为放置目标，笔记之间不可拖动 ===== */
+// 拖到文件夹行中间 = 移入该文件夹；注意笔记行没有绑定 drop，故文件不能拖到文件上
+const listDropFolderId = ref(null)
+const blockedIds = computed(() => {
+  if (dragState.type !== 'folder' || !dragState.id) return new Set()
+  return buildBlockedIds(state.folders, dragState.id)
+})
+watch(() => dragState.active, (active) => { if (!active) listDropFolderId.value = null })
+
+function canDropOnFolder(folderId) {
+  if (!dragState.active || !dragState.id) return false
+  // 文件夹不能拖进自己或自己的后代（防止成环）
+  if (dragState.type === 'folder' && blockedIds.value.has(folderId)) return false
+  // 拖到当前所在文件夹自身无意义
+  if (state.view === 'folder' && folderId === state.folderId) return false
+  return true
+}
+
+function onFolderRowDragOver(folder, ev) {
+  if (!canDropOnFolder(folder.id)) return
+  ev.preventDefault()
+  ev.stopPropagation()
+  ev.dataTransfer.dropEffect = 'move'
+  listDropFolderId.value = folder.id
+}
+
+function onFolderRowDragLeave(folder, ev) {
+  if (ev.currentTarget.contains(ev.relatedTarget)) return
+  if (listDropFolderId.value === folder.id) listDropFolderId.value = null
+}
+
+async function onFolderRowDrop(folder, ev) {
+  ev.preventDefault()
+  ev.stopPropagation()
+  const canDrop = canDropOnFolder(folder.id)
+  const { active, type, id, noteIds } = dragState
+  clearDrag()
+  listDropFolderId.value = null
+  if (!active || !id || !canDrop) return
+  try {
+    if (type === 'note') {
+      const ids = noteIds?.length ? noteIds : [id]
+      for (const noteId of ids) await api.moveNote(noteId, folder.id)
+      emit('notes-moved')
+      showToast(ids.length > 1 ? `已移动 ${ids.length} 篇笔记` : '已移动笔记')
+    } else if (type === 'folder') {
+      await api.updateFolder(id, { parentId: folder.id })
+      emit('folders-changed')
+      showToast('已移动文件夹')
+    }
+  } catch (e) {
+    showToast('移动失败：' + (e.message || '未知错误'), 'error')
+  }
 }
 
 /* ===== 外部本地文件/文件夹拖入列表区：自动上传为笔记 ===== */
@@ -218,11 +279,19 @@ async function onExternalDrop(ev) {
           v-for="folder in visibleFolders"
           :key="folder.id"
           class="row folder-row"
-          :class="{ dragging: dragState.active && dragState.type === 'folder' && dragState.id === folder.id }"
+          :class="{
+            selected: selectedFolderId === folder.id,
+            dragging: dragState.active && dragState.type === 'folder' && dragState.id === folder.id,
+            'drop-into': listDropFolderId === folder.id,
+          }"
           draggable="true"
-          @click="emit('open-folder', folder)"
+          @click="selectedFolderId = folder.id"
+          @dblclick="emit('open-folder', folder)"
           @contextmenu.prevent.stop="emit('note-menu', $event, null, folder)"
           @dragstart="onFolderDragStart(folder, $event)"
+          @dragover="onFolderRowDragOver(folder, $event)"
+          @dragleave="onFolderRowDragLeave(folder, $event)"
+          @drop="onFolderRowDrop(folder, $event)"
           @dragend="onDragEnd"
         >
           <Icon name="folder" :size="17" class="row-folder-icon" />
@@ -340,7 +409,14 @@ async function onExternalDrop(ev) {
 }
 .row:hover { background: #f8f9fb; }
 .row.active { background: #eaf1ff; }
+.folder-row.selected { background: #eaf1ff; }
 .row.dragging { opacity: 0.42; }
+.folder-row.drop-into {
+  outline: 1px dashed var(--primary, #4a7cf7);
+  outline-offset: -2px;
+  background: var(--primary-light, #eaf1ff);
+}
+.folder-row.drop-into .row-title { color: var(--primary, #4a7cf7); }
 .row-folder-icon { color: var(--folder-color); margin-top: 2px; }
 .row-note-icon { color: var(--note-color); margin-top: 2px; font-size: 17px; }
 .row-note-icon.file-icon-pdf { color: #e05252; }
