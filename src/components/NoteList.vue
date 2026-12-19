@@ -7,7 +7,7 @@ import { startDrag, clearDrag, dragState } from '@/utils/dragState'
 
 const emit = defineEmits([
   'select-note', 'create-note', 'open-folder', 'note-menu', 'list-context-menu',
-  'back', 'search', 'restore-note', 'delete-permanent',
+  'back', 'search', 'restore-note', 'delete-permanent', 'files-drop',
 ])
 
 const searchInput = ref(null)
@@ -84,6 +84,95 @@ function onFolderDragStart(folder, ev) {
 function onDragEnd() {
   clearDrag()
 }
+
+/* ===== 外部本地文件/文件夹拖入列表区：自动上传为笔记 ===== */
+const dropActive = ref(false)
+let dragEnterDepth = 0
+
+// 判断 dataTransfer 里是否包含外部文件（排除从列表内拖出的笔记/文件夹）
+function hasExternalFiles(ev) {
+  const types = ev.dataTransfer?.types
+  if (!types) return false
+  // 文件夹/文件拖拽时 types 含 'Files'；内部笔记拖拽只有 'text/plain'
+  return Array.from(types).includes('Files')
+}
+
+function onExternalDragEnter(ev) {
+  if (!hasExternalFiles(ev)) return
+  ev.preventDefault()
+  dragEnterDepth++
+  dropActive.value = true
+}
+function onExternalDragOver(ev) {
+  if (!hasExternalFiles(ev)) return
+  ev.preventDefault()
+  ev.dataTransfer.dropEffect = 'copy'
+}
+function onExternalDragLeave(ev) {
+  if (!hasExternalFiles(ev)) return
+  dragEnterDepth = Math.max(0, dragEnterDepth - 1)
+  if (dragEnterDepth === 0) dropActive.value = false
+}
+
+// 递归读取 FileSystemEntry：文件收集到 out，目录用 createReader 逐级读取并拼出相对路径
+function readEntry(entry, prefix, out) {
+  return new Promise((resolve, reject) => {
+    if (entry.isFile) {
+      entry.file((file) => {
+        const rel = prefix + entry.name
+        // webkitRelativePath 是只读属性，用 defineProperty 覆盖，供 App.vue 按目录重建
+        try {
+          Object.defineProperty(file, 'webkitRelativePath', { value: rel, configurable: true })
+        } catch (_) { /* 某些浏览器不可覆盖时忽略，退化为平铺 */ }
+        out.push(file)
+        resolve()
+      }, reject)
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader()
+      const nextPrefix = prefix + entry.name + '/'
+      // readEntries 每次最多返回 100 条，需反复读取直到空
+      const readBatch = () => {
+        reader.readEntries((entries) => {
+          if (!entries.length) { resolve(); return }
+          Promise.all(Array.from(entries).map((e) => readEntry(e, nextPrefix, out)))
+            .then(readBatch)
+            .catch(reject)
+        }, reject)
+      }
+      readBatch()
+    } else {
+      resolve()
+    }
+  })
+}
+
+async function onExternalDrop(ev) {
+  if (!hasExternalFiles(ev)) return
+  ev.preventDefault()
+  dragEnterDepth = 0
+  dropActive.value = false
+
+  const dt = ev.dataTransfer
+  const items = dt.items ? Array.from(dt.items) : []
+  const entries = items.map((it) => (typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null)).filter(Boolean)
+
+  let files = []
+  let hasFolder = false
+  if (entries.length) {
+    for (const entry of entries) {
+      if (entry.isDirectory) hasFolder = true
+      try {
+        await readEntry(entry, '', files)
+      } catch (e) {
+        console.error('读取拖入文件失败', e)
+      }
+    }
+  } else {
+    // 降级：不支持 webkitGetAsEntry 时，直接读 files（仅文件，无目录层级）
+    files = Array.from(dt.files || [])
+  }
+  if (files.length) emit('files-drop', files, hasFolder)
+}
 </script>
 
 <template>
@@ -113,8 +202,16 @@ function onDragEnd() {
       <span class="list-title" :title="title">{{ title }}</span>
     </div>
 
-    <!-- 列表空白处右击：仿有道云的新建/上传菜单 -->
-    <div class="list-scroll" @contextmenu.prevent="emit('list-context-menu', $event)">
+    <!-- 列表空白处右击：仿有道云的新建/上传菜单；支持拖入本地文件/文件夹自动上传 -->
+    <div
+      class="list-scroll"
+      :class="{ 'drop-active': dropActive }"
+      @contextmenu.prevent="emit('list-context-menu', $event)"
+      @dragenter="onExternalDragEnter"
+      @dragover="onExternalDragOver"
+      @dragleave="onExternalDragLeave"
+      @drop="onExternalDrop"
+    >
       <!-- 文件夹（根目录一级 / 当前目录子级） -->
       <template v-if="visibleFolders.length">
         <div
@@ -177,6 +274,13 @@ function onDragEnd() {
         <Icon name="folder-open" :size="38" />
         <p>{{ state.keyword ? '没有找到匹配的笔记' : (state.view === 'trash' ? '回收站是空的' : (state.view === 'folders' ? '暂无文件夹' : '暂无内容')) }}</p>
       </div>
+
+      <!-- 拖入本地文件/文件夹时的提示浮层 -->
+      <div v-if="dropActive" class="drop-hint">
+        <Icon name="cloud" :size="34" />
+        <p>松开后自动上传为笔记</p>
+        <span>文件夹将保持原有层级</span>
+      </div>
     </div>
 
     <div class="list-footer">总共 {{ state.notes.length + visibleFolders.length }} 项</div>
@@ -216,7 +320,17 @@ function onDragEnd() {
 .back-btn:hover { background: var(--bg-hover); }
 .list-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 
-.list-scroll { flex: 1; overflow-y: auto; }
+.list-scroll { flex: 1; overflow-y: auto; position: relative; }
+.list-scroll.drop-active { box-shadow: inset 0 0 0 2px var(--primary, #4a7cf7); background: rgba(74, 124, 247, 0.04); }
+.drop-hint {
+  position: absolute; inset: 8px; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 2px dashed var(--primary, #4a7cf7); border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--primary, #4a7cf7); pointer-events: none;
+}
+.drop-hint p { margin: 0; font-size: 13px; font-weight: 600; }
+.drop-hint span { font-size: 11px; color: var(--text-muted); }
 .row {
   display: flex; align-items: flex-start; gap: 9px;
   padding: 11px 14px;

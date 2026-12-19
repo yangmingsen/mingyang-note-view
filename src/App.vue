@@ -481,6 +481,15 @@ function uploadFolderNote(targetFolderId = null) {
   input.click()
 }
 
+// 从本地拖入文件/文件夹到笔记列表区：复用批量上传逻辑（md 转笔记，其余存文件服务器；文件夹重建层级）
+function onFilesDrop(files, hasFolder) {
+  if (state.view === 'trash') {
+    showToast('回收站中不能上传文件', 'error')
+    return
+  }
+  processUploadFiles(files, hasFolder)
+}
+
 // 笔记列表空白处右击菜单（仿有道云）
 function showListMenu(ev) {
   showMenu(ev, [
@@ -1004,6 +1013,7 @@ async function logout() {
       @search="onSearch"
       @restore-note="restoreNote"
       @delete-permanent="deletePermanent"
+      @files-drop="onFilesDrop"
     />
 
     <NoteEditor
