@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { state, formatDate, stripHtml } from '@/utils/app'
 import { noteIcon, noteIconClass } from '@/utils/fileIcon'
+import { startDrag, clearDrag, dragState } from '@/utils/dragState'
 
 const emit = defineEmits([
   'select-note', 'create-note', 'open-folder', 'note-menu', 'list-context-menu',
@@ -67,6 +68,22 @@ function summaryOf(note) {
   if (note.summary) return note.summary
   return stripHtml(note.content)
 }
+
+// 拖拽笔记/文件夹到左侧目录树：实际移动在 SideBar 的 drop 处理里完成
+function onNoteDragStart(note, ev) {
+  if (state.view === 'trash') { ev.preventDefault(); return }
+  ev.dataTransfer.effectAllowed = 'move'
+  ev.dataTransfer.setData('text/plain', `note:${note.id}`)
+  startDrag({ type: 'note', id: note.id, name: note.title || '无标题笔记' })
+}
+function onFolderDragStart(folder, ev) {
+  ev.dataTransfer.effectAllowed = 'move'
+  ev.dataTransfer.setData('text/plain', `folder:${folder.id}`)
+  startDrag({ type: 'folder', id: folder.id, name: folder.name })
+}
+function onDragEnd() {
+  clearDrag()
+}
 </script>
 
 <template>
@@ -104,8 +121,12 @@ function summaryOf(note) {
           v-for="folder in visibleFolders"
           :key="folder.id"
           class="row folder-row"
+          :class="{ dragging: dragState.active && dragState.type === 'folder' && dragState.id === folder.id }"
+          draggable="true"
           @click="emit('open-folder', folder)"
           @contextmenu.prevent.stop="emit('note-menu', $event, null, folder)"
+          @dragstart="onFolderDragStart(folder, $event)"
+          @dragend="onDragEnd"
         >
           <Icon name="folder" :size="17" class="row-folder-icon" />
           <div class="row-main">
@@ -120,9 +141,15 @@ function summaryOf(note) {
         v-for="note in state.notes"
         :key="note.id"
         class="row note-row"
-        :class="{ active: state.currentNote?.id === note.id }"
+        :class="{
+          active: state.currentNote?.id === note.id,
+          dragging: dragState.active && dragState.type === 'note' && dragState.id === note.id,
+        }"
+        :draggable="state.view !== 'trash'"
         @click="emit('select-note', note)"
         @contextmenu.prevent.stop="emit('note-menu', $event, note, null)"
+        @dragstart="onNoteDragStart(note, $event)"
+        @dragend="onDragEnd"
       >
         <component :is="noteIcon(note)" class="row-note-icon" :class="noteIconClass(note)" />
         <div class="row-main">
@@ -199,6 +226,7 @@ function summaryOf(note) {
 }
 .row:hover { background: #f8f9fb; }
 .row.active { background: #eaf1ff; }
+.row.dragging { opacity: 0.42; }
 .row-folder-icon { color: var(--folder-color); margin-top: 2px; }
 .row-note-icon { color: var(--note-color); margin-top: 2px; font-size: 17px; }
 .row-note-icon.file-icon-pdf { color: #e05252; }

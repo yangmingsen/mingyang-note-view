@@ -7,6 +7,7 @@ import SideBar from './components/SideBar.vue'
 import NoteList from './components/NoteList.vue'
 import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
+import MoveFolderDialog from './components/MoveFolderDialog.vue'
 import { api } from './api'
 import {
   state, setLayout, showToast, toast, pad, userBackground, applyBgBlur,
@@ -20,7 +21,7 @@ const shareTokenFromUrl = ref('')
 const noteListRef = ref(null)
 let saveTimer = null
 
-const menu = reactive({ show: false, x: 0, y: 0, items: [] })
+const menu = reactive({ show: false, x: 0, y: 0, items: [], subIndex: -1, subX: 0, subY: 0 })
 const showProfile = ref(false)
 
 // 背景图：解析用户设置 → 写入 CSS 变量，body.with-bg 控制各面板半透明
@@ -40,6 +41,8 @@ watch(() => state.bgBlur, (v) => applyBgBlur(v), { immediate: true })
 const dialog = reactive({
   show: false, title: '', label: '', value: '', placeholder: '', confirmText: '确定', select: false, options: [], onConfirm: null,
 })
+// 树形「移动到」弹窗：mode 区分文件夹/笔记，onConfirm 保存确认回调
+const moveDialog = reactive({ show: false, title: '移动到', current: null, value: '0', excludeIds: [], onConfirm: null })
 
 // ===== UI 现场恢复（本地缓存优先，缺失再回源服务端快照） =====
 function resetSessionState() {
@@ -164,6 +167,17 @@ async function loadNotes() {
 }
 async function loadAll() {
   await Promise.all([loadFolders(), loadTags(), loadNotes()])
+}
+
+// 目录树拖放后由 SideBar 通知刷新（文件夹层级/顺序或笔记归属发生变化）
+async function onFoldersChanged() {
+  await loadFolders()
+  if (state.view === 'folder') await loadNotes()
+  flushLocal()
+}
+async function onNotesMoved() {
+  await Promise.all([loadNotes(), loadFolders()])
+  flushLocal()
 }
 
 async function onAuthSuccess(data) {
@@ -326,9 +340,9 @@ function createNoteMenu(ev) {
   ])
 }
 
-async function createNote(noteType = 'rich_text') {
+async function createNote(noteType = 'rich_text', targetFolderId = null) {
   await flushSave()
-  const folderId = state.view === 'folder' ? state.folderId : '0'
+  const folderId = targetFolderId || (state.view === 'folder' ? state.folderId : '0')
   try {
     const note = await api.createNote({
       title: noteType === 'markdown' ? '无标题 Markdown' : '无标题笔记',
@@ -402,10 +416,10 @@ async function ensureFolderPath(pathSegments, rootFolderId, cache) {
 
 // 批量上传：统一走 POST /api/notes/file，由后端识别 Markdown 并解析文本入库；
 // 其余文件由后端存文件服务器生成 file 笔记。rebuildTree=true 时按 webkitRelativePath 重建目录。
-async function processUploadFiles(files, rebuildTree = false) {
+async function processUploadFiles(files, rebuildTree = false, targetFolderId = null) {
   if (!files.length) return
   await flushSave()
-  const rootFolderId = state.view === 'folder' ? state.folderId : '0'
+  const rootFolderId = targetFolderId || (state.view === 'folder' ? state.folderId : '0')
   const folderCache = new Map()
   showToast(`正在处理 ${files.length} 个文件…`)
   let ok = 0, mdCount = 0, fileCount = 0, firstNote = null
@@ -445,24 +459,24 @@ async function processUploadFiles(files, rebuildTree = false) {
 }
 
 // 上传本地文件（支持多选）
-function uploadFileNote() {
+function uploadFileNote(targetFolderId = null) {
   const input = document.createElement('input')
   input.type = 'file'
   input.multiple = true
   input.onchange = async () => {
-    await processUploadFiles([...(input.files || [])], false)
+    await processUploadFiles([...(input.files || [])], false, targetFolderId)
   }
   input.click()
 }
 
 // 上传文件夹：按 webkitRelativePath 重建多级目录结构（md 转笔记，其余存文件服务器）
-function uploadFolderNote() {
+function uploadFolderNote(targetFolderId = null) {
   const input = document.createElement('input')
   input.type = 'file'
   input.multiple = true
   input.webkitdirectory = true
   input.onchange = async () => {
-    await processUploadFiles([...(input.files || [])], true)
+    await processUploadFiles([...(input.files || [])], true, targetFolderId)
   }
   input.click()
 }
@@ -584,13 +598,70 @@ async function createFolder(parent) {
   })
 }
 
+// 右键目录树文件夹：仿有道云菜单（新建子菜单 / 删除 / 重命名 / 移动到），不含复制与更多
 function folderMenu(ev, folder) {
   showMenu(ev, [
+    {
+      label: '新建', icon: 'plus', arrow: true,
+      children: [
+        { label: '空白文档', icon: 'file-text', action: () => createNote('rich_text', folder.id) },
+        { label: 'Markdown', icon: 'code', action: () => createNote('markdown', folder.id) },
+        { divider: true },
+        { label: '文件夹', icon: 'folder-plus', action: () => createFolder(folder) },
+        { label: '上传文件', icon: 'attachment', action: () => uploadFileNote(folder.id) },
+        { label: '上传文件夹', icon: 'folder', action: () => uploadFolderNote(folder.id) },
+        { divider: true },
+        { label: '从模板新建', action: () => placeholderMenu('从模板新建') },
+        { label: '协同表格', action: () => placeholderMenu('协同表格') },
+        { label: '脑图', action: () => placeholderMenu('脑图') },
+        { label: '流程图', action: () => placeholderMenu('流程图') },
+        { label: '白板', action: () => placeholderMenu('白板') },
+        { label: 'Word转笔记', action: () => placeholderMenu('Word转笔记') },
+      ],
+    },
+    { label: '删除', icon: 'trash', danger: true, action: () => deleteFolder(folder) },
     { label: '重命名', icon: 'edit', action: () => renameFolder(folder) },
-    { label: '新建子文件夹', icon: 'folder-plus', action: () => createFolder(folder) },
-    { divider: true },
-    { label: '删除文件夹', icon: 'trash', danger: true, action: () => deleteFolder(folder) },
+    { label: '移动到', icon: 'move', action: () => moveFolderDialog(folder) },
   ])
+}
+
+// 移动文件夹：树形目录选择弹窗（排除自身及后代，避免形成环）
+function moveFolderDialog(folder) {
+  const excludeIds = collectFolderSubtreeIds(folder.id)
+  Object.assign(moveDialog, {
+    show: true, title: '移动到',
+    current: { name: folder.name, icon: 'folder' },
+    value: folder.parentId || '0',
+    excludeIds,
+    onConfirm: async (parentId) => {
+      if (parentId === (folder.parentId || '0')) return
+      await api.updateFolder(folder.id, { parentId })
+      await loadFolders()
+      if (parentId !== '0' && !state.expandedFolders.includes(parentId)) state.expandedFolders.push(parentId)
+      showToast('已移动文件夹')
+    },
+  })
+}
+
+// 收集文件夹自身及其所有后代 id
+function collectFolderSubtreeIds(id) {
+  const node = findNodeByFolderId(id)
+  const ids = []
+  const walk = (n) => { if (!n) return; ids.push(n.id); for (const c of n.children || []) walk(c) }
+  walk(node)
+  return ids
+}
+
+function findNodeByFolderId(id) {
+  const find = (nodes) => {
+    for (const n of nodes || []) {
+      if (n.id === id) return n
+      const r = find(n.children)
+      if (r) return r
+    }
+    return null
+  }
+  return find(state.folders)
 }
 
 function renameFolder(folder) {
@@ -680,21 +751,11 @@ function noteMenu(ev, note, folder) {
 }
 
 function moveNoteDialog(note) {
-  const flat = []
-  const walk = (nodes, level = 0) => {
-    for (const n of nodes || []) {
-      flat.push({ id: n.id, name: (level ? '　'.repeat(level) + '└ ' : '') + n.name })
-      walk(n.children, level + 1)
-    }
-  }
-  walk(state.folders)
-  const options = [{ id: '0', name: '根目录' }, ...flat]
-  openDialog({
-    title: '移动笔记',
-    label: '选择目标文件夹',
-    select: true,
-    options,
-    value: note.folderId,
+  Object.assign(moveDialog, {
+    show: true, title: '移动笔记',
+    current: { name: note.title || '无标题笔记', icon: 'file-text' },
+    value: note.folderId || '0',
+    excludeIds: [],
     onConfirm: async (folderId) => {
       await api.moveNote(note.id, folderId)
       await Promise.all([loadNotes(), loadFolders()])
@@ -722,15 +783,39 @@ function showMenu(ev, items, anchorEl) {
   menu.x = Math.max(6, Math.min(x, window.innerWidth - 220))
   menu.y = Math.max(6, Math.min(y, window.innerHeight - menuHeight - 12))
   menu.items = items
+  menu.subIndex = -1
   menu.show = true
 }
 function closeMenu() { menu.show = false }
+
+// 二级菜单：悬停带 children 的项时展开，位置跟随父项
+let submenuTimer = null
+function openSubmenu(item, idx, ev) {
+  clearTimeout(submenuTimer)
+  if (!item.children?.length) { menu.subIndex = -1; return }
+  menu.subIndex = idx
+  const rect = ev.currentTarget.getBoundingClientRect()
+  menu.subX = rect.right - 2
+  menu.subY = Math.min(rect.top - 6, window.innerHeight - item.children.length * 34 - 20)
+}
+// 鼠标从父菜单移到子菜单有间隙，延时关闭避免闪烁
+function onMenuLeave() {
+  clearTimeout(submenuTimer)
+  submenuTimer = setTimeout(() => { menu.subIndex = -1 }, 220)
+}
 
 function openDialog({ title, label, value = '', placeholder = '', confirmText = '确定', select = false, options = [], onConfirm }) {
   Object.assign(dialog, {
     show: true, title, label, value, placeholder, confirmText, select, options, onConfirm,
   })
 }
+async function onMoveConfirm(folderId) {
+  const fn = moveDialog.onConfirm
+  moveDialog.show = false
+  if (!fn) return
+  try { await fn(folderId) } catch (e) { showToast(e.message, 'error') }
+}
+
 async function submitDialog() {
   const fn = dialog.onConfirm
   const val = dialog.value
@@ -903,6 +988,8 @@ async function logout() {
       @logout="logout"
       @open-profile="openProfile"
       @placeholder="placeholderMenu"
+      @folders-changed="onFoldersChanged"
+      @notes-moved="onNotesMoved"
     />
 
     <NoteList
@@ -940,14 +1027,28 @@ async function logout() {
   </div>
 
   <!-- 通用菜单（头像下拉 / 右键菜单） -->
-  <div v-if="menu.show" class="pop-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
+  <div v-if="menu.show" class="pop-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop @mouseleave="onMenuLeave">
     <template v-for="(item, idx) in menu.items" :key="idx">
       <div v-if="item.divider" class="pop-menu-divider" />
-      <button v-else class="pop-menu-item" :class="{ danger: item.danger }" :disabled="item.disabled"
-              @click="menu.show = false; item.action?.()">
+      <button v-else class="pop-menu-item" :class="{ danger: item.danger, 'sub-open': menu.subIndex === idx }"
+              :disabled="item.disabled"
+              @mouseenter="openSubmenu(item, idx, $event)"
+              @click="item.children?.length ? openSubmenu(item, idx, $event) : (menu.show = false, item.action?.())">
         <Icon v-if="item.icon" :name="item.icon" :size="14" />
         <span>{{ item.label }}</span>
-        <Icon v-if="item.arrow" name="chevron-right" :size="13" class="pop-menu-arrow" />
+        <Icon v-if="item.arrow || item.children?.length" name="chevron-right" :size="13" class="pop-menu-arrow" />
+      </button>
+    </template>
+  </div>
+  <!-- 二级菜单（新建子菜单等） -->
+  <div v-if="menu.show && menu.subIndex >= 0 && menu.items[menu.subIndex]?.children?.length"
+       class="pop-menu" :style="{ left: menu.subX + 'px', top: menu.subY + 'px' }" @click.stop @mouseenter="clearTimeout(submenuTimer)">
+    <template v-for="(sub, i) in menu.items[menu.subIndex].children" :key="i">
+      <div v-if="sub.divider" class="pop-menu-divider" />
+      <button v-else class="pop-menu-item" :class="{ danger: sub.danger }"
+              @click="menu.show = false; sub.action?.()">
+        <Icon v-if="sub.icon" :name="sub.icon" :size="14" />
+        <span>{{ sub.label }}</span>
       </button>
     </template>
   </div>
@@ -976,6 +1077,18 @@ async function logout() {
       </div>
     </div>
   </div>
+
+  <!-- 树形「移动到」弹窗 -->
+  <MoveFolderDialog
+    :show="moveDialog.show"
+    :title="moveDialog.title"
+    :folders="state.folders"
+    :current="moveDialog.current"
+    :value="moveDialog.value"
+    :exclude-ids="moveDialog.excludeIds"
+    @confirm="onMoveConfirm"
+    @cancel="moveDialog.show = false"
+  />
 
   <!-- Toast -->
   <div class="toast-wrap">

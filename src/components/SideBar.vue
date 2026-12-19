@@ -1,13 +1,15 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import Icon from './Icon.vue'
 import FolderTree from './FolderTree.vue'
-import { state, setLayout, userAvatar } from '@/utils/app'
+import { state, setLayout, userAvatar, showToast } from '@/utils/app'
+import { dragState, clearDrag, findNode, buildBlockedIds } from '@/utils/dragState'
+import { api } from '@/api'
 
 const emit = defineEmits([
   'new-note', 'new-file-note', 'new-folder', 'select-view', 'select-folder', 'select-folder-root', 'select-tag',
   'new-tag', 'delete-tag', 'folder-menu', 'show-menu', 'logout',
-  'open-profile', 'placeholder',
+  'open-profile', 'placeholder', 'folders-changed', 'notes-moved',
 ])
 
 const showFolderTree = ref(true)
@@ -90,6 +92,119 @@ function onFolderToggle(id) {
   else state.expandedFolders.splice(i, 1)
 }
 
+// ===== 目录树拖拽移动 =====
+// 拖文件夹时：自身及其所有后代都不能作为放置目标（否则会形成环）
+const blockedIds = computed(() => {
+  if (dragState.type !== 'folder' || !dragState.id) return new Set()
+  return buildBlockedIds(state.folders, dragState.id)
+})
+const rootDropActive = ref(false)
+watch(() => dragState.active, (active) => { if (!active) rootDropActive.value = false })
+
+// 在树里定位节点，同时拿到它所在的兄弟数组与父 id
+function locate(nodes, id, parentId = '0') {
+  const index = nodes.findIndex((n) => n.id === id)
+  if (index !== -1) return { node: nodes[index], siblings: nodes, index, parentId }
+  for (const n of nodes) {
+    const r = locate(n.children || [], id, n.id)
+    if (r) return r
+  }
+  return null
+}
+
+// 同级重排：按给定顺序把 sortOrder 写成 0..n-1
+async function persistOrder(parentId, orderedIds) {
+  for (let i = 0; i < orderedIds.length; i++) {
+    await api.updateFolder(orderedIds[i], { sortOrder: i })
+  }
+}
+
+async function moveFolder(folderId, targetId, position) {
+  const target = locate(state.folders, targetId)
+  const src = locate(state.folders, folderId)
+  if (!target || !src) return
+  try {
+    if (position === 'into') {
+      // 拖到目标行中间：成为其子文件夹
+      await api.updateFolder(folderId, { parentId: targetId })
+      if (!state.expandedFolders.includes(targetId)) state.expandedFolders.push(targetId)
+    } else {
+      // 拖到目标行上/下边缘：同级排序，跨父级时先改父级
+      const newParentId = target.parentId
+      if (src.parentId !== newParentId) {
+        await api.updateFolder(folderId, { parentId: newParentId })
+      }
+      const fresh = await api.folderTree()
+      const siblings = newParentId === '0' ? fresh : (findNode(fresh, newParentId)?.children || [])
+      const ordered = siblings.map((n) => n.id).filter((id) => id !== folderId)
+      const at = ordered.indexOf(targetId)
+      ordered.splice(position === 'before' ? at : at + 1, 0, folderId)
+      await persistOrder(newParentId, ordered)
+    }
+    emit('folders-changed')
+    showToast('已移动文件夹')
+  } catch (e) {
+    showToast('移动失败：' + (e.message || '未知错误'), 'error')
+  }
+}
+
+async function onTreeDrop({ targetId, position }) {
+  const { active, type, id, noteIds } = dragState
+  const blocked = blockedIds.value
+  clearDrag()
+  if (!active || !id) return
+  if (type === 'note') {
+    const ids = noteIds?.length ? noteIds : [id]
+    try {
+      for (const noteId of ids) await api.moveNote(noteId, targetId)
+      emit('notes-moved')
+      showToast(ids.length > 1 ? `已移动 ${ids.length} 篇笔记` : '已移动笔记')
+    } catch (e) {
+      showToast('移动失败：' + (e.message || '未知错误'), 'error')
+    }
+    return
+  }
+  if (type === 'folder') {
+    if (blocked.has(targetId)) {
+      showToast('不能把文件夹移动到自己或子文件夹下', 'error')
+      return
+    }
+    await moveFolder(id, targetId, position)
+  }
+}
+
+function onRootDragOver(ev) {
+  if (!dragState.active) return
+  ev.preventDefault()
+  ev.dataTransfer.dropEffect = 'move'
+  rootDropActive.value = true
+}
+function onRootDragLeave(ev) {
+  if (ev.currentTarget.contains(ev.relatedTarget)) return
+  rootDropActive.value = false
+}
+async function onRootDrop(ev) {
+  ev.preventDefault()
+  ev.stopPropagation()
+  rootDropActive.value = false
+  const { active, type, id, noteIds } = dragState
+  clearDrag()
+  if (!active || !id) return
+  try {
+    if (type === 'note') {
+      const ids = noteIds?.length ? noteIds : [id]
+      for (const noteId of ids) await api.moveNote(noteId, '0')
+      emit('notes-moved')
+    } else if (type === 'folder') {
+      await api.updateFolder(id, { parentId: '0' })
+      emit('folders-changed')
+    }
+    showToast('已移动到根目录')
+  } catch (e) {
+    showToast('移动失败：' + (e.message || '未知错误'), 'error')
+  }
+}
+
 function onCompactNav(key) {
   if (key === 'folders') {
     popover.value = popover.value === 'folders' ? '' : 'folders'
@@ -129,7 +244,13 @@ function onCompactNav(key) {
         <Icon :name="item.icon" :size="16" /> <span>{{ item.label }}</span>
       </button>
 
-      <div class="nav-item folder-root" :class="{ active: state.view === 'folders' }">
+      <div
+        class="nav-item folder-root"
+        :class="{ active: state.view === 'folders', 'root-drop': rootDropActive }"
+        @dragover="onRootDragOver"
+        @dragleave="onRootDragLeave"
+        @drop="onRootDrop"
+      >
         <button class="root-arrow" :class="{ open: showFolderTree }" title="展开/收起目录树" @click.stop="toggleFolderTree">
           <Icon name="chevron-right" :size="12" />
         </button>
@@ -142,10 +263,12 @@ function onCompactNav(key) {
         :nodes="state.folders"
         :selected-id="state.view === 'folder' ? state.folderId : ''"
         :expanded-ids="state.expandedFolders"
+        :blocked-ids="blockedIds"
         @select="(f) => emit('select-folder', f)"
         @toggle="onFolderToggle"
         @create-child="(f) => emit('new-folder', f)"
         @menu="(ev, f) => emit('folder-menu', ev, f)"
+        @drop="onTreeDrop"
       />
 
       <button
@@ -224,7 +347,13 @@ function onCompactNav(key) {
 
     <!-- 目录树浮层 -->
     <div v-if="popover === 'folders'" class="side-popover" @click.stop>
-      <div class="popover-title">
+      <div
+        class="popover-title"
+        :class="{ 'root-drop': rootDropActive }"
+        @dragover="onRootDragOver"
+        @dragleave="onRootDragLeave"
+        @drop="onRootDrop"
+      >
         <span>我的文件夹</span>
         <button class="icon-btn" @click="emit('new-folder', null)"><Icon name="folder-plus" :size="14" /></button>
       </div>
@@ -233,10 +362,12 @@ function onCompactNav(key) {
           :nodes="state.folders"
           :selected-id="state.view === 'folder' ? state.folderId : ''"
           :expanded-ids="state.expandedFolders"
+          :blocked-ids="blockedIds"
           @select="selectFolder"
           @toggle="onFolderToggle"
           @create-child="(f) => emit('new-folder', f)"
           @menu="(ev, f) => emit('folder-menu', ev, f)"
+          @drop="onTreeDrop"
         />
       </div>
     </div>
@@ -323,6 +454,12 @@ function onCompactNav(key) {
   color: inherit; background: none; border: none; cursor: pointer; text-align: left;
 }
 .folder-root-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item.folder-root.root-drop, .popover-title.root-drop {
+  outline: 1px dashed var(--primary);
+  outline-offset: -2px;
+  background: var(--primary-light);
+  color: var(--primary);
+}
 
 .tag-list { margin: 0 8px 4px 30px; }
 .tag-item {
