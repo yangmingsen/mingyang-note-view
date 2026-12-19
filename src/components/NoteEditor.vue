@@ -9,7 +9,7 @@ import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
-import { apiUrl } from '@/api/request'
+import { apiUrl, expandApiUrls, collapseApiUrls } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
 import { fileCategory } from '@/utils/fileIcon'
 import { pdfPreviewMaxMB, officePreviewMaxMB } from '@/config/systemConfig'
@@ -168,9 +168,10 @@ watch(() => currentNote.value?.id, async () => {
   activePopover.value = ''
   showTableGrid.value = false
   titleText.value = currentNote.value?.title || ''
-  mdText.value = noteType.value === 'markdown' ? (currentNote.value?.content || '') : ''
+  const content = expandApiUrls(currentNote.value?.content || '')
+  mdText.value = noteType.value === 'markdown' ? content : ''
   if (noteType.value === 'rich_text' && editorRef.value) {
-    editorRef.value.innerHTML = currentNote.value?.content || ''
+    editorRef.value.innerHTML = content
   }
   await nextTick()
   loadingNote = false
@@ -208,9 +209,11 @@ function restoreSelection() {
 
 function onInput() {
   const type = noteType.value
-  const content = type === 'markdown'
+  const raw = type === 'markdown'
     ? mdText.value
     : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
+  // 展示/编辑态是完整 URL，存库前收敛回相对路径，保持正文与 API 域名解耦
+  const content = collapseApiUrls(raw)
   emit('content-change', { title: titleText.value, content, noteType: type })
 }
 
@@ -234,7 +237,7 @@ function onMdPaste(e) {
   Promise.all(files.map(async (file) => {
     try {
       const res = await api.uploadFile(file, uploadCtx('markdown_image'))
-      return `![](${res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)})`
+      return `![](${apiUrl(`/files/${encodeURIComponent(res.fileId)}`)})`
     } catch (err) {
       showToast('图片上传失败：' + (err.message || '未知错误'), 'error')
       return ''
@@ -264,7 +267,7 @@ async function onMdUploadImage(files, callback) {
     showToast('图片上传中…')
     try {
       const res = await api.uploadFile(file, uploadCtx('markdown_image'))
-      const url = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
+      const url = apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
       inserted.push({ url, alt: file.name, title: file.name })
     } catch (e) {
       showToast('图片上传失败：' + (e.message || '未知错误'), 'error')
@@ -375,7 +378,7 @@ async function uploadAndInsertImage(file) {
   showToast('图片上传中…')
   try {
     const res = await api.uploadFile(file, uploadCtx('editor_image'))
-    const src = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
+    const src = apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
     const alt = escapeHtml((file.name || 'image').replace(/\.[^.]+$/, ''))
     insertHtml(`<img src="${src}" alt="${alt}" />`)
     showToast('图片已插入')
@@ -472,7 +475,7 @@ function insertAttachment() {
     showToast('附件上传中…')
     try {
       const res = await api.uploadFile(file, uploadCtx('editor_attachment'))
-      const url = res.accessUrl || apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
+      const url = apiUrl(`/files/${encodeURIComponent(res.fileId)}`)
       const name = escapeHtml(file.name || '附件')
       insertHtml(`<p><a class="note-attachment" href="${url}" target="_blank" rel="noopener" download="${name}">${name}</a></p>`)
       showToast('附件已插入')

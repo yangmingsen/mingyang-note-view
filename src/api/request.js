@@ -29,6 +29,22 @@ export function apiUrl(path) {
   return `${base}${p}`
 }
 
+// 把正文里相对的文件地址（/api/files/{id}）展开为完整 API 地址，
+// 用于富文本/Markdown 的展示与编辑态，保证「复制图片地址」得到可跨环境访问的绝对地址。
+// 前导字符不能是 单词字符/:/，避免命中已完整 URL 中自带的 /api/files/ 段。
+export function expandApiUrls(text) {
+  if (!text || typeof text !== 'string') return text
+  return text.replace(/(^|[^\w:/])(\/api\/files\/[A-Za-z0-9_-]+)/g,
+    (m, pre, path) => `${pre}${apiUrl(path.replace(/^\/api/, ''))}`)
+}
+
+// 保存时把当前环境 API 域名下的绝对文件地址收敛回相对路径，
+// 使数据库正文与环境变量解耦（切 dev/prod 域名时旧笔记图片自动跟随新域名）。
+export function collapseApiUrls(text) {
+  if (!text || typeof text !== 'string') return text
+  return text.split(apiUrl('/files/')).join('/api/files/')
+}
+
 const request = axios.create({
   baseURL: API_BASE_URL,
   timeout: 20000,
