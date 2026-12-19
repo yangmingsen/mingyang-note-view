@@ -63,6 +63,12 @@ body.with-bg .app-shell > .editor-pane {
   -webkit-backdrop-filter: blur(var(--bg-blur, 0px));
   backdrop-filter: blur(var(--bg-blur, 0px));
 }
+/* 文件类笔记（PDF/图片/文本预览）：头部无工具栏，半透明会透出背景图形成花斑空白，改为纯白不透 */
+body.with-bg .app-shell > .editor-pane.file-mode {
+  background: #fff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 body.with-bg .app-shell > .editor-pane.no-note .editor-empty { background: transparent; color: var(--text-main); }
 body.with-bg .app-shell > .editor-pane.no-note .editor-empty p { color: var(--text-main); }
 body.with-bg .app-shell { position: relative; z-index: 1; }

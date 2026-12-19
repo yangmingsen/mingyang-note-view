@@ -5,11 +5,13 @@ import 'md-editor-v3/lib/style.css'
 import Icon from './Icon.vue'
 import CodeViewer from './CodeViewer.vue'
 import ImageViewer from './ImageViewer.vue'
+import PdfViewer from './PdfViewer.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl } from '@/api/request'
 import { state, formatDate, showToast } from '@/utils/app'
 import { fileCategory } from '@/utils/fileIcon'
+import { pdfPreviewMaxMB } from '@/config/systemConfig'
 
 const emit = defineEmits([
   'content-change', 'file-change', 'manual-save', 'star-toggle', 'trash-note',
@@ -59,12 +61,22 @@ const fileUrl = computed(() => currentNote.value?.fileId
 const isImageNote = computed(() => noteType.value === 'file'
   && fileCategory(currentNote.value?.fileName || currentNote.value?.title || '') === 'image')
 
+// PDF 类型笔记走 PdfViewer；超过系统参数上限（默认 50MB）时不预览，只给下载入口。
+const isPdfNote = computed(() => noteType.value === 'file'
+  && fileCategory(currentNote.value?.fileName || currentNote.value?.title || '') === 'pdf')
+const pdfMaxBytes = computed(() => pdfPreviewMaxMB() * 1024 * 1024)
+const pdfTooLarge = computed(() => {
+  const size = Number(currentNote.value?.fileSize || 0)
+  return size > 0 && size > pdfMaxBytes.value
+})
+const pdfLimitMB = computed(() => pdfPreviewMaxMB())
+
 // file 类型笔记的文本预览：null=尚未加载/不支持，对象={text:true,...}
 const textPreview = ref(null)
 const textLoading = ref(false)
 async function loadTextPreview() {
   const note = currentNote.value
-  if (!note || note.noteType !== 'file' || !note.fileId || isImageNote.value) { textPreview.value = null; return }
+  if (!note || note.noteType !== 'file' || !note.fileId || isImageNote.value || isPdfNote.value) { textPreview.value = null; return }
   textLoading.value = true
   textPreview.value = null
   try {
@@ -505,7 +517,7 @@ const shareToken = computed(() => state.shareToken || '')
 </script>
 
 <template>
-  <section class="editor-pane" :class="{ 'no-note': !currentNote }">
+  <section class="editor-pane" :class="{ 'no-note': !currentNote, 'file-mode': noteType === 'file' }">
     <template v-if="currentNote">
       <!-- 顶部标题栏 -->
       <div class="editor-topbar">
@@ -678,15 +690,22 @@ const shareToken = computed(() => state.shareToken || '')
 
       <!-- 文件类型笔记：只读预览，文本文件直接展示内容（代码高亮），二进制展示不支持占位 -->
       <div v-else-if="noteType === 'file'" class="file-note-pane">
-        <div class="file-note-head">
-          <div class="editor-meta"><span>{{ formatDate(currentNote.updateTime, true) }}</span></div>
-        </div>
         <div class="file-note-body">
           <ImageViewer
             v-if="isImageNote"
             :src="fileUrl"
             :file-name="currentNote.fileName || currentNote.title"
           />
+          <PdfViewer
+            v-else-if="isPdfNote && !pdfTooLarge"
+            :src="fileUrl"
+            :file-name="currentNote.fileName || currentNote.title"
+          />
+          <div v-else-if="isPdfNote && pdfTooLarge" class="file-note-placeholder not-support">
+            <div class="warn-icon">!</div>
+            <p>该 PDF 超过 {{ pdfLimitMB }} MB，暂不支持在线预览</p>
+            <a v-if="fileUrl" class="btn btn-primary btn-sm" :href="fileUrl" target="_blank" rel="noopener" download>打开 / 下载</a>
+          </div>
           <div v-else-if="textLoading" class="file-note-placeholder">
             <Icon name="cloud" :size="30" />
             <p>正在读取文件内容…</p>
@@ -862,10 +881,9 @@ const shareToken = computed(() => state.shareToken || '')
 .md-wrap :deep(.md-editor) { flex: 1; min-height: 0; }
 .md-wrap :deep(.md-editor-content) { flex: 1; min-height: 0; }
 
-/* 文件笔记：头部信息 + 正文查看区 */
-.file-note-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 20px 36px 24px; }
-.file-note-head { flex: none; }
-.file-note-body { flex: 1; min-height: 0; margin-top: 16px; display: flex; }
+/* 文件笔记：正文查看区（无日期行，内容直接贴近标题栏） */
+.file-note-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 36px 24px; }
+.file-note-body { flex: 1; min-height: 0; display: flex; }
 .file-note-body > * { flex: 1; min-width: 0; }
 .file-note-placeholder {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;

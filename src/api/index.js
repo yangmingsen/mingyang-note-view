@@ -68,6 +68,12 @@ export const api = {
     const res = await request.get(`/files/${encodeURIComponent(fileId)}/text`, { params: { name: name || '' } })
     return res.data
   },
+  // ===== 系统参数（非敏感配置，无需登录） =====
+  async getConfigs() {
+    const res = await request.get('/configs')
+    return res.data || {}
+  },
+
   // ===== 文件夹 =====
   async folderTree() {
     const res = await request.get('/folders/tree')

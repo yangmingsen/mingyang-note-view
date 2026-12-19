@@ -9,6 +9,7 @@ import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
 import MoveFolderDialog from './components/MoveFolderDialog.vue'
 import { api } from './api'
+import { loadSystemConfigs } from './config/systemConfig'
 import {
   state, setLayout, showToast, toast, pad, userBackground, applyBgBlur,
 } from './utils/app'
@@ -93,6 +94,9 @@ onMounted(async () => {
   document.addEventListener('click', closeMenu)
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('paste', onGlobalPaste)
+
+  // 拉取系统参数（PDF 预览上限等），不依赖登录；失败则由 systemConfig 内置默认值兜底
+  await loadSystemConfigs()
 
   const params = new URLSearchParams(window.location.search)
   const share = params.get('share')
