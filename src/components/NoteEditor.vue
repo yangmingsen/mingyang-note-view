@@ -79,17 +79,49 @@ function uploadCtx(bizType) {
 /* ===== 选区记忆：点击工具栏/弹层后仍能把内容插到原来的光标位置 ===== */
 let savedRange = null
 
-// 打开 Markdown 笔记默认进入「仅预览」模式（像阅读一样），需要编辑时点工具栏「预览」按钮切回分栏。
-// 组件的 togglePreviewOnly 未在实例上暴露，改为点击工具栏「仅预览」按钮；带重试等待组件挂载完成。
+// 打开 Markdown 笔记默认进入「仅预览」模式（像阅读一样）；顶部栏「编辑」按钮可切回编辑模式。
+// 组件的 previewOnly 状态未在实例上暴露，改为点击工具栏「仅预览」按钮 toggle；带重试等待组件挂载完成。
+const mdIsPreviewOnly = ref(false)
+
+// 找到工具栏「仅预览」按钮（title 随语言，中文环境下为「仅预览」）
+function findMdPreviewBtn() {
+  const root = mdWrapRef.value
+  if (!root) return null
+  return root.querySelector('.md-editor-toolbar-item[title="仅预览"]')
+    || root.querySelector('.md-editor-toolbar-item[title="Preview only"]')
+}
+
 function enterMdPreviewOnly(tries = 8) {
   if (noteType.value !== 'markdown') return
-  const root = mdWrapRef.value
-  const btn = root?.querySelector('.md-editor-toolbar-item[title="仅预览"]')
+  const btn = findMdPreviewBtn()
   if (btn) {
+    // active 表示当前已是仅预览；未 active 则点击一次进入
     if (!btn.classList.contains('md-editor-toolbar-active')) btn.click()
+    mdIsPreviewOnly.value = true
     return
   }
   if (tries > 0) setTimeout(() => enterMdPreviewOnly(tries - 1), 60)
+}
+
+// 从「仅预览」切回编辑模式：点击工具栏「仅预览」按钮 toggle 掉 active
+function enterMdEdit(tries = 8) {
+  if (noteType.value !== 'markdown') return
+  const btn = findMdPreviewBtn()
+  if (btn) {
+    if (btn.classList.contains('md-editor-toolbar-active')) btn.click()
+    mdIsPreviewOnly.value = false
+    return
+  }
+  if (tries > 0) setTimeout(() => enterMdEdit(tries - 1), 60)
+}
+
+// 用户手动点 md-editor-v3 工具栏切换预览/编辑时，同步「编辑」按钮的显示状态
+function syncMdPreviewState() {
+  if (noteType.value !== 'markdown') return
+  nextTick(() => {
+    const btn = findMdPreviewBtn()
+    if (btn) mdIsPreviewOnly.value = btn.classList.contains('md-editor-toolbar-active')
+  })
 }
 
 watch(() => currentNote.value?.id, async () => {
@@ -481,6 +513,9 @@ const shareToken = computed(() => state.shareToken || '')
         />
         <span v-if="noteType !== 'file'" class="save-status" :class="state.saveStatus">{{ saveStatusText }}</span>
         <div class="top-actions">
+          <button v-if="noteType === 'markdown' && mdIsPreviewOnly" class="btn btn-primary btn-sm edit-btn" title="切换到编辑模式" @click="enterMdEdit">
+            <Icon name="edit" :size="13" /> 编辑
+          </button>
           <button v-if="noteType !== 'file'" class="btn btn-primary btn-sm save-btn" @click="emit('manual-save')">
             <Icon name="save" :size="13" /> 保存
           </button>
@@ -623,7 +658,7 @@ const shareToken = computed(() => state.shareToken || '')
       </div>
 
       <!-- Markdown 编辑区（md-editor-v3，自带工具栏与预览；图片上传走文件服务器） -->
-      <div v-else-if="noteType === 'markdown'" ref="mdWrapRef" class="md-wrap" @paste="onMdPaste">
+      <div v-else-if="noteType === 'markdown'" ref="mdWrapRef" class="md-wrap" @paste="onMdPaste" @click="syncMdPreviewState">
         <MdEditor
           v-model="mdText"
           :toolbars="mdToolbars"
