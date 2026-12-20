@@ -11,6 +11,7 @@ import MoveFolderDialog from './components/MoveFolderDialog.vue'
 import { api } from './api'
 import { loadSystemConfigs } from './config/systemConfig'
 import { fileCategory } from './utils/fileIcon'
+import { parseShareQuery } from './utils/shareCodec'
 import {
   state, setLayout, showToast, toast, pad, userBackground, applyBgBlur, copyText,
 } from './utils/app'
@@ -100,21 +101,12 @@ onMounted(async () => {
   // 拉取系统参数（PDF 预览上限等），不依赖登录；失败则由 systemConfig 内置默认值兜底
   await loadSystemConfigs()
 
-  const params = new URLSearchParams(window.location.search)
-  // 新格式：/share/{noteId}?token=xxx&api=10.232.113.227:8021（后端生成，局域网可直接访问）
-  const pathMatch = window.location.pathname.match(/\/share\/([^/]+)/)
-  const tokenParam = params.get('token')
-  if (pathMatch && tokenParam) {
-    shareTokenFromUrl.value = tokenParam
-    shareApiHostFromUrl.value = params.get('api') || ''
-    booted.value = true
-    return
-  }
-  // 兼容旧格式：/?share=xxx
-  const share = params.get('share')
-  if (share) {
-    shareTokenFromUrl.value = share
-    shareApiHostFromUrl.value = params.get('api') || ''
+  // 分享链接：query 可能是后端加密后的 base64url 密文（新格式），
+  // 也可能是历史明文 ?token=..&api=.. / ?share=..（parseShareQuery 均兼容）。
+  const shareQuery = parseShareQuery()
+  if (shareQuery.token) {
+    shareTokenFromUrl.value = shareQuery.token
+    shareApiHostFromUrl.value = shareQuery.apiHost
     booted.value = true
     return
   }
@@ -621,6 +613,22 @@ async function shareNote(note) {
   }
 }
 
+// 右键菜单「关闭分享」：仅当前处于分享状态的笔记可见，取消后令牌立即失效、分享图标消失
+async function cancelShareNote(note) {
+  if (!note) return
+  try {
+    await api.cancelShare(note.id)
+    // 若关闭的正是当前打开的笔记，同步清空编辑器分享态
+    if (state.currentNote?.id === note.id) {
+      state.shareToken = ''; state.shareUrl = ''
+    }
+    await loadNotes()
+    showToast('已关闭分享，链接立即失效', 'success')
+  } catch (e) {
+    showToast('关闭分享失败：' + (e.message || '未知错误'), 'error')
+  }
+}
+
 // ===== 文件夹与标签 =====
 async function createFolder(parent) {
   openDialog({
@@ -791,6 +799,12 @@ function noteMenu(ev, note, folder) {
         { divider: true },
         { label: note.shared ? '重新分享并复制链接' : '分享（复制链接）', icon: 'share', action: () => shareNote(note) },
       )
+      // 关闭分享：只在当前处于分享状态时提供
+      if (note.shared) {
+        items.push(
+          { label: '关闭分享', icon: 'share-off', danger: true, action: () => cancelShareNote(note) },
+        )
+      }
     }
     items.push(
       { divider: true },
