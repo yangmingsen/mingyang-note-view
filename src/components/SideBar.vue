@@ -207,7 +207,8 @@ async function onRootDrop(ev) {
 
 function onCompactNav(key) {
   if (key === 'folders') {
-    popover.value = popover.value === 'folders' ? '' : 'folders'
+    // 仿有道云：单击文件夹图标直接进入「我的文件夹」根视图，不弹目录树浮层
+    popover.value = ''
     emit('select-folder-root')
     return
   }
