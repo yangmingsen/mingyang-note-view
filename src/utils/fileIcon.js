@@ -1,7 +1,7 @@
 import {
   FileTextOutlined, FileMarkdownOutlined, FilePdfOutlined, FileWordOutlined,
   FileExcelOutlined, FilePptOutlined, FileImageOutlined, FileZipOutlined,
-  FileOutlined, CodeOutlined, ApartmentOutlined, EditOutlined,
+  FileOutlined, CodeOutlined, ApartmentOutlined, EditOutlined, TableOutlined,
 } from '@ant-design/icons-vue'
 
 // 按扩展名归类，用于列表图标和文件笔记卡片图标
@@ -41,6 +41,7 @@ export function noteIcon(note) {
   if (type === 'markdown') return FileMarkdownOutlined
   if (type === 'mindmap') return ApartmentOutlined
   if (type === 'whiteboard') return EditOutlined
+  if (type === 'sheet') return TableOutlined
   if (type === 'file') return fileIconFor(fileCategory(note.fileName || note.title))
   return FileTextOutlined
 }
@@ -50,5 +51,6 @@ export function noteIconClass(note) {
   if (note?.noteType === 'markdown') return 'file-icon-markdown'
   if (note?.noteType === 'mindmap') return 'file-icon-mindmap'
   if (note?.noteType === 'whiteboard') return 'file-icon-whiteboard'
+  if (note?.noteType === 'sheet') return 'file-icon-sheet'
   return ''
 }

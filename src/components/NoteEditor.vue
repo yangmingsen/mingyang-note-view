@@ -9,6 +9,7 @@ import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
 import MindMapEditor from './MindMapEditor.vue'
 import WhiteboardEditor from './WhiteboardEditor.vue'
+import SheetEditor from './SheetEditor.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl, expandApiUrls, collapseApiUrls } from '@/api/request'
@@ -28,6 +29,7 @@ const titleText = ref('')
 const mdText = ref('') // Markdown 源码
 const mindmapText = ref('') // 脑图 JSON（simple-mind-map 全量数据）
 const whiteboardText = ref('') // 白板 JSON（Excalidraw 场景）
+const sheetText = ref('') // 表格 JSON（Univer 工作簿快照）
 let loadingNote = false // 切换笔记时不触发自动保存
 const showTagModal = ref(false)
 const showShareModal = ref(false)
@@ -176,6 +178,7 @@ watch(() => currentNote.value?.id, async () => {
   mdText.value = noteType.value === 'markdown' ? content : ''
   mindmapText.value = noteType.value === 'mindmap' ? (currentNote.value?.content || '') : ''
   whiteboardText.value = noteType.value === 'whiteboard' ? (currentNote.value?.content || '') : ''
+  sheetText.value = noteType.value === 'sheet' ? (currentNote.value?.content || '') : ''
   if (noteType.value === 'rich_text' && editorRef.value) {
     editorRef.value.innerHTML = content
   }
@@ -198,6 +201,11 @@ watch(mindmapText, () => {
 // 白板场景变化走同一条自动保存链路
 watch(whiteboardText, () => {
   if (!loadingNote && noteType.value === 'whiteboard') onInput()
+})
+
+// 表格工作簿变化走同一条自动保存链路
+watch(sheetText, () => {
+  if (!loadingNote && noteType.value === 'sheet') onInput()
 })
 
 function saveSelection() {
@@ -231,7 +239,9 @@ function onInput() {
       ? mindmapText.value
       : type === 'whiteboard'
         ? whiteboardText.value
-        : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
+        : type === 'sheet'
+          ? sheetText.value
+          : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
   // 展示/编辑态是完整 URL，存库前收敛回相对路径，保持正文与 API 域名解耦
   const content = collapseApiUrls(raw)
   emit('content-change', { title: titleText.value, content, noteType: type })
@@ -742,6 +752,13 @@ const shareToken = computed(() => state.shareToken || '')
       <WhiteboardEditor
         v-else-if="noteType === 'whiteboard'"
         v-model="whiteboardText"
+        :readonly="false"
+      />
+
+      <!-- 表格笔记：Univer 工作簿快照 JSON 随正文一起保存 -->
+      <SheetEditor
+        v-else-if="noteType === 'sheet'"
+        v-model="sheetText"
         :readonly="false"
       />
 

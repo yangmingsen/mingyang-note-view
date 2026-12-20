@@ -9,6 +9,7 @@ import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
 import MindMapEditor from './MindMapEditor.vue'
 import WhiteboardEditor from './WhiteboardEditor.vue'
+import SheetEditor from './SheetEditor.vue'
 import { api } from '@/api'
 import { createShareRequest, expandApiUrls } from '@/api/request'
 import { formatDate } from '@/utils/app'
@@ -135,6 +136,11 @@ onMounted(async () => {
         <!-- 白板：Excalidraw 只读视图，可缩放/拖动，不能编辑 -->
         <div v-else-if="note.noteType === 'whiteboard'" class="share-mindmap">
           <WhiteboardEditor :model-value="note.content || ''" :readonly="true" />
+        </div>
+
+        <!-- 表格：Univer 只读视图，可查看/选中/复制单元格，不能编辑 -->
+        <div v-else-if="note.noteType === 'sheet'" class="share-mindmap">
+          <SheetEditor :model-value="note.content || ''" :readonly="true" />
         </div>
 
         <!-- 文件类型：复用编辑器的只读查看器，全部只读、无编辑入口 -->

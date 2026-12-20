@@ -46,6 +46,7 @@ function onNewClick(ev) {
     { label: 'Markdown 笔记', icon: 'code', action: () => emit('new-note', 'markdown') },
     { label: '脑图笔记', icon: 'mindmap', action: () => emit('new-note', 'mindmap') },
     { label: '白板笔记', icon: 'whiteboard', action: () => emit('new-note', 'whiteboard') },
+    { label: '表格笔记', icon: 'table', action: () => emit('new-note', 'sheet') },
     { divider: true },
     { label: '上传文件', icon: 'attachment', action: () => emit('new-file-note') },
     { label: '新建文件夹', icon: 'folder-plus', action: () => emit('new-folder', null) },
