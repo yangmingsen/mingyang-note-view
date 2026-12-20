@@ -19,6 +19,8 @@ const paths = {
   trash: '<path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7M6 7l1 13a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 17 20l1-13M10 11v6M14 11v6"/>',
   cloud: '<path d="M7.5 18.5H6a4 4 0 0 1-.3-8A5.5 5.5 0 0 1 16.4 9a3.8 3.8 0 0 1 1.6 9.5H16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  mindmap: '<rect x="2.5" y="9.5" width="7" height="5" rx="1.5"/><rect x="15" y="3" width="7" height="5" rx="1.5"/><rect x="15" y="16" width="7" height="5" rx="1.5"/><path d="M9.5 12h2.5a1 1 0 0 0 1-1V5.5a1 1 0 0 1 1-1H15M9.5 12h2.5a1 1 0 0 1 1 1v6.5a1 1 0 0 0 1 1H15"/>',
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',

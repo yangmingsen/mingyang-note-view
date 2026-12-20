@@ -7,6 +7,7 @@ import CodeViewer from './CodeViewer.vue'
 import ImageViewer from './ImageViewer.vue'
 import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
+import MindMapEditor from './MindMapEditor.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl, expandApiUrls, collapseApiUrls } from '@/api/request'
@@ -24,6 +25,7 @@ const editorRef = ref(null)
 const mdWrapRef = ref(null)
 const titleText = ref('')
 const mdText = ref('') // Markdown 源码
+const mindmapText = ref('') // 脑图 JSON（simple-mind-map 全量数据）
 let loadingNote = false // 切换笔记时不触发自动保存
 const showTagModal = ref(false)
 const showShareModal = ref(false)
@@ -170,6 +172,7 @@ watch(() => currentNote.value?.id, async () => {
   titleText.value = currentNote.value?.title || ''
   const content = expandApiUrls(currentNote.value?.content || '')
   mdText.value = noteType.value === 'markdown' ? content : ''
+  mindmapText.value = noteType.value === 'mindmap' ? (currentNote.value?.content || '') : ''
   if (noteType.value === 'rich_text' && editorRef.value) {
     editorRef.value.innerHTML = content
   }
@@ -182,6 +185,11 @@ watch(() => currentNote.value?.id, async () => {
 // Markdown 内容随 v-model 变化进入自动保存链路
 watch(mdText, () => {
   if (!loadingNote && noteType.value === 'markdown') onInput()
+})
+
+// 脑图画布数据变化（MindMapEditor 触发 update:modelValue）进入同一条自动保存链路
+watch(mindmapText, () => {
+  if (!loadingNote && noteType.value === 'mindmap') onInput()
 })
 
 function saveSelection() {
@@ -211,7 +219,9 @@ function onInput() {
   const type = noteType.value
   const raw = type === 'markdown'
     ? mdText.value
-    : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
+    : type === 'mindmap'
+      ? mindmapText.value
+      : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
   // 展示/编辑态是完整 URL，存库前收敛回相对路径，保持正文与 API 域名解耦
   const content = collapseApiUrls(raw)
   emit('content-change', { title: titleText.value, content, noteType: type })
@@ -710,6 +720,13 @@ const shareToken = computed(() => state.shareToken || '')
           @on-save="onMdSave"
         />
       </div>
+
+      <!-- 脑图笔记：simple-mind-map 编辑器，数据与正文 JSON 一起保存 -->
+      <MindMapEditor
+        v-else-if="noteType === 'mindmap'"
+        v-model="mindmapText"
+        :readonly="false"
+      />
 
       <!-- 文件类型笔记：只读预览，文本文件直接展示内容（代码高亮），二进制展示不支持占位 -->
       <div v-else-if="noteType === 'file'" class="file-note-pane">

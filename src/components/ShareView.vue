@@ -7,6 +7,7 @@ import CodeViewer from './CodeViewer.vue'
 import ImageViewer from './ImageViewer.vue'
 import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
+import MindMapEditor from './MindMapEditor.vue'
 import { api } from '@/api'
 import { createShareRequest, expandApiUrls } from '@/api/request'
 import { formatDate } from '@/utils/app'
@@ -125,6 +126,11 @@ onMounted(async () => {
         <!-- 富文本：只读 HTML -->
         <div v-else-if="note.noteType === 'rich_text'" class="note-content" v-html="displayContent" />
 
+        <!-- 脑图：只读画布，可缩放/拖动，但不能编辑节点 -->
+        <div v-else-if="note.noteType === 'mindmap'" class="share-mindmap">
+          <MindMapEditor :model-value="note.content || ''" :readonly="true" />
+        </div>
+
         <!-- 文件类型：复用编辑器的只读查看器，全部只读、无编辑入口 -->
         <div v-else-if="note.noteType === 'file'" class="share-file-view">
           <ImageViewer v-if="isImageNote" :src="fileUrl" :file-name="fileName" />
@@ -189,6 +195,7 @@ onMounted(async () => {
 .share-body :deep(.note-content) { max-width: 860px; margin: 0 auto; }
 .share-tip { text-align: center; padding: 80px 0; color: var(--text-muted); }
 .share-tip.error { color: var(--danger, #e05252); }
+.share-mindmap { display: flex; height: calc(100vh - 210px); min-height: 520px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .share-file-view { width: 100%; }
 .share-placeholder {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;

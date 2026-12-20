@@ -44,6 +44,7 @@ function onNewClick(ev) {
   emit('show-menu', ev, [
     { label: '富文本笔记', icon: 'file-text', action: () => emit('new-note', 'rich_text') },
     { label: 'Markdown 笔记', icon: 'code', action: () => emit('new-note', 'markdown') },
+    { label: '脑图笔记', icon: 'mindmap', action: () => emit('new-note', 'mindmap') },
     { divider: true },
     { label: '上传文件', icon: 'attachment', action: () => emit('new-file-note') },
     { label: '新建文件夹', icon: 'folder-plus', action: () => emit('new-folder', null) },
