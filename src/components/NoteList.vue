@@ -322,6 +322,7 @@ async function onExternalDrop(ev) {
           <div class="row-title-line">
             <span class="row-title">{{ note.title || '无标题笔记' }}</span>
             <span v-if="note.starred" class="row-star"><Icon name="star" :size="11" filled /></span>
+            <span v-if="note.shared" class="row-shared" title="已分享"><Icon name="share" :size="11" /></span>
             <button
               v-if="state.view !== 'trash'"
               class="row-more"
@@ -431,9 +432,11 @@ async function onExternalDrop(ev) {
 .row-title-line { display: flex; align-items: center; gap: 5px; }
 .row-title { flex: 1; font-size: 13px; font-weight: 500; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-star { color: var(--folder-color); display: inline-flex; }
+.row-shared { color: var(--primary, #4a7cf7); display: inline-flex; }
 .row-more { display: none; color: var(--text-muted); width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 4px; }
 .row:hover .row-more { display: inline-flex; }
 .row:hover .row-star { display: none; }
+.row:hover .row-shared { display: none; }
 .row-more:hover { background: rgba(0, 0, 0, 0.06); color: var(--text-main); }
 .row-date { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
 .row-summary {

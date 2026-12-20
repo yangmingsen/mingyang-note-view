@@ -21,10 +21,10 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
  * 保证头像、背景图、正文图片、附件下载在 dev/prod 都指向同一 API 域名。
  * 已是完整 URL（http(s)/data/blob）则原样返回。
  */
-export function apiUrl(path) {
+export function apiUrl(path, baseUrl) {
   if (!path) return path
   if (/^(https?:\/\/|data:|blob:)/i.test(path)) return path
-  const base = API_BASE_URL.replace(/\/$/, '')
+  const base = (baseUrl || API_BASE_URL).replace(/\/$/, '')
   const p = path.startsWith('/') ? path : `/${path}`
   return `${base}${p}`
 }
@@ -32,10 +32,32 @@ export function apiUrl(path) {
 // 把正文里相对的文件地址（/api/files/{id}）展开为完整 API 地址，
 // 用于富文本/Markdown 的展示与编辑态，保证「复制图片地址」得到可跨环境访问的绝对地址。
 // 前导字符不能是 单词字符/:/，避免命中已完整 URL 中自带的 /api/files/ 段。
-export function expandApiUrls(text) {
+// baseUrl 可选：分享页按链接里的 api 参数指向局域网后端（默认走当前环境 API_BASE_URL）。
+export function expandApiUrls(text, baseUrl) {
   if (!text || typeof text !== 'string') return text
   return text.replace(/(^|[^\w:/])(\/api\/files\/[A-Za-z0-9_-]+)/g,
-    (m, pre, path) => `${pre}${apiUrl(path.replace(/^\/api/, ''))}`)
+    (m, pre, path) => `${pre}${apiUrl(path.replace(/^\/api/, ''), baseUrl)}`)
+}
+
+/**
+ * 分享页专用 axios 实例：baseURL 指向分享链接里的 api 参数（http://<本机IP>:<后端端口>/api），
+ * 绕过 env 固化的 API_BASE_URL（它在别人机器上解析不到），无需携带登录 token。
+ * 响应统一拆 code/msg/data，非 200 抛错，行为与主 request 一致。
+ */
+export function createShareRequest(apiHost) {
+  const baseURL = /^https?:\/\//i.test(apiHost) ? apiHost.replace(/\/$/, '') : `http://${apiHost}`
+  const ins = axios.create({ baseURL: `${baseURL}/api`, timeout: 20000 })
+  ins.interceptors.response.use(
+    (response) => {
+      const res = response.data
+      if (res && res.code !== undefined && res.code !== 200) {
+        return Promise.reject(new Error(res.msg || '请求失败'))
+      }
+      return res
+    },
+    (error) => Promise.reject(new Error(error.response?.data?.msg || error.message || '网络异常'))
+  )
+  return ins
 }
 
 // 保存时把当前环境 API 域名下的绝对文件地址收敛回相对路径，

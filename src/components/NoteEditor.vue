@@ -518,7 +518,7 @@ function openShare() {
 }
 
 async function copyShare() {
-  const url = `${origin}/?share=${state.shareToken}`
+  const url = state.shareUrl || `${origin}/?share=${state.shareToken}`
   try {
     await navigator.clipboard.writeText(url)
     showToast('分享链接已复制')
@@ -805,7 +805,7 @@ const shareToken = computed(() => state.shareToken || '')
           <template v-if="shareToken">
             <p class="tip">任何获得链接的人都可以只读查看这篇笔记：</p>
             <div class="share-link">
-              <input class="input" :value="`${origin}/?share=${shareToken}`" readonly />
+              <input class="input" :value="state.shareUrl || `${origin}/?share=${shareToken}`" readonly />
               <button class="btn btn-primary btn-sm" @click="copyShare"><Icon name="copy" :size="13" /> 复制</button>
             </div>
             <button class="btn btn-danger btn-sm" style="margin-top: 12px" @click="emit('share-change', 'cancel')">

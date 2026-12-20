@@ -10,8 +10,9 @@ import ProfileModal from './components/ProfileModal.vue'
 import MoveFolderDialog from './components/MoveFolderDialog.vue'
 import { api } from './api'
 import { loadSystemConfigs } from './config/systemConfig'
+import { fileCategory } from './utils/fileIcon'
 import {
-  state, setLayout, showToast, toast, pad, userBackground, applyBgBlur,
+  state, setLayout, showToast, toast, pad, userBackground, applyBgBlur, copyText,
 } from './utils/app'
 import {
   restoreSnapshot, applySnapshot, beginAutoSync, stopAutoSync, flushLocal,
@@ -19,6 +20,7 @@ import {
 
 const booted = ref(false)
 const shareTokenFromUrl = ref('')
+const shareApiHostFromUrl = ref('') // 分享链接里的 api 参数：<本机IP>:<后端端口>
 const noteListRef = ref(null)
 let saveTimer = null
 
@@ -56,7 +58,7 @@ function resetSessionState() {
   state.keyword = ''
   state.currentNote = null
   state.expandedFolders = []
-  state.shareToken = ''
+  state.shareToken = ''; state.shareUrl = ''
   state.saveStatus = 'saved'
 }
 
@@ -99,9 +101,20 @@ onMounted(async () => {
   await loadSystemConfigs()
 
   const params = new URLSearchParams(window.location.search)
+  // 新格式：/share/{noteId}?token=xxx&api=10.232.113.227:8021（后端生成，局域网可直接访问）
+  const pathMatch = window.location.pathname.match(/\/share\/([^/]+)/)
+  const tokenParam = params.get('token')
+  if (pathMatch && tokenParam) {
+    shareTokenFromUrl.value = tokenParam
+    shareApiHostFromUrl.value = params.get('api') || ''
+    booted.value = true
+    return
+  }
+  // 兼容旧格式：/?share=xxx
   const share = params.get('share')
   if (share) {
     shareTokenFromUrl.value = share
+    shareApiHostFromUrl.value = params.get('api') || ''
     booted.value = true
     return
   }
@@ -207,7 +220,7 @@ async function selectView(view) {
   state.tagName = ''
   state.keyword = ''
   state.currentNote = null
-  state.shareToken = ''
+  state.shareToken = ''; state.shareUrl = ''
   await loadNotes()
 }
 
@@ -220,7 +233,7 @@ async function selectFolder(folder) {
   state.tagName = ''
   state.keyword = ''
   state.currentNote = null
-  state.shareToken = ''
+  state.shareToken = ''; state.shareUrl = ''
   await loadNotes()
 }
 
@@ -234,7 +247,7 @@ async function selectFolderRoot() {
   state.tagName = ''
   state.keyword = ''
   state.currentNote = null
-  state.shareToken = ''
+  state.shareToken = ''; state.shareUrl = ''
   await loadFolders()
   await loadNotes()
 }
@@ -247,7 +260,7 @@ async function selectTag(tag) {
   state.folderId = null
   state.keyword = ''
   state.currentNote = null
-  state.shareToken = ''
+  state.shareToken = ''; state.shareUrl = ''
   await loadNotes()
 }
 
@@ -268,7 +281,7 @@ async function selectNote(note) {
   await flushSave()
   try {
     state.currentNote = await api.getNote(note.id)
-    state.shareToken = ''
+    state.shareToken = ''; state.shareUrl = ''
     state.saveStatus = 'saved'
   } catch (e) {
     showToast(e.message, 'error')
@@ -357,7 +370,7 @@ async function createNote(noteType = 'rich_text', targetFolderId = null) {
     await loadNotes()
     await loadFolders()
     state.currentNote = note
-    state.shareToken = ''
+    state.shareToken = ''; state.shareUrl = ''
     state.saveStatus = 'saved'
     showToast(noteType === 'markdown' ? '已新建 Markdown 笔记' : '已新建笔记')
     await nextTick()
@@ -453,7 +466,7 @@ async function processUploadFiles(files, rebuildTree = false, targetFolderId = n
   await Promise.all([loadNotes(), loadFolders()])
   if (firstNote) {
     state.currentNote = firstNote
-    state.shareToken = ''
+    state.shareToken = ''; state.shareUrl = ''
     state.saveStatus = 'saved'
   }
   const parts = [`已上传 ${ok}/${files.length} 个文件`]
@@ -583,14 +596,29 @@ async function onShareChange(action) {
     if (action === 'create') {
       const res = await api.createShare(note.id)
       state.shareToken = res.token
+      state.shareUrl = res.shareUrl || `${window.location.origin}/?share=${res.token}`
       showToast('分享链接已生成')
     } else {
       await api.cancelShare(note.id)
-      state.shareToken = ''
+      state.shareToken = ''; state.shareUrl = ''
       showToast('已取消分享')
     }
     await loadNotes()
   } catch (e) { showToast(e.message, 'error') }
+}
+
+// 右键菜单「分享」：生成链接并自动复制到剪贴板；已分享则重新生成（刷新有效期）并复制
+async function shareNote(note) {
+  if (!note) return
+  try {
+    const res = await api.createShare(note.id)
+    const url = res.shareUrl || `${window.location.origin}/?share=${res.token}`
+    const ok = await copyText(url)
+    await loadNotes()
+    showToast(ok ? '分享链接已复制，可直接发给他人' : url, ok ? 'success' : 'info')
+  } catch (e) {
+    showToast('分享失败：' + (e.message || '未知错误'), 'error')
+  }
 }
 
 // ===== 文件夹与标签 =====
@@ -756,11 +784,31 @@ function noteMenu(ev, note, folder) {
           await loadNotes()
         } },
       { label: '移动到...', icon: 'move', action: () => moveNoteDialog(note) },
+    )
+    // 分享：只给"能在线显示"的笔记（富文本/Markdown、可预览 file），与后端校验一致
+    if (isNoteShareable(note)) {
+      items.push(
+        { divider: true },
+        { label: note.shared ? '重新分享并复制链接' : '分享（复制链接）', icon: 'share', action: () => shareNote(note) },
+      )
+    }
+    items.push(
       { divider: true },
       { label: '删除', icon: 'trash', danger: true, action: () => trashNote(note) },
     )
   }
   showMenu(ev, items)
+}
+
+// 前端分享可行性判断（与后端 ShareServiceImpl.isShareable 保持一致）
+function isNoteShareable(note) {
+  const type = note?.noteType || 'rich_text'
+  if (type === 'rich_text' || type === 'markdown') return true
+  if (type !== 'file') return false
+  const name = note.fileName || note.title || ''
+  const ext = name.toLowerCase().split('.').pop()
+  if (['doc', 'ppt', 'xls'].includes(ext)) return false
+  return ['image', 'pdf', 'word', 'excel', 'ppt', 'markdown', 'text', 'code'].includes(fileCategory(name))
 }
 
 function moveNoteDialog(note) {
@@ -928,7 +976,7 @@ async function createNoteFromPastedText(text) {
     })
     await Promise.all([loadNotes(), loadFolders()])
     state.currentNote = note
-    state.shareToken = ''
+    state.shareToken = ''; state.shareUrl = ''
     state.saveStatus = 'saved'
     showToast('已从剪贴板创建 Markdown 笔记')
     await nextTick()
@@ -981,7 +1029,7 @@ async function logout() {
 </script>
 
 <template>
-  <ShareView v-if="shareTokenFromUrl" :token="shareTokenFromUrl" />
+  <ShareView v-if="shareTokenFromUrl" :token="shareTokenFromUrl" :api-host="shareApiHostFromUrl" />
   <AuthPage v-else-if="!state.user" @success="onAuthSuccess" />
 
   <div v-else class="app-shell" :class="'layout-' + state.layout">

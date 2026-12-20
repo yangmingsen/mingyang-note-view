@@ -23,6 +23,11 @@ export async function loadSystemConfigs() {
   return configs
 }
 
+/** 分享页用自身的 axios 实例（指向链接里的 api 参数）拉取参数后注入缓存 */
+export function setConfigs(map) {
+  configs = map || {}
+}
+
 /** 读取原始字符串参数 */
 export function getConfig(key) {
   if (Object.prototype.hasOwnProperty.call(configs, key)) return configs[key]

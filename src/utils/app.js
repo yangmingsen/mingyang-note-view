@@ -90,6 +90,7 @@ export const state = reactive({
   saveStatus: 'saved', // saved | saving | unsaved
   lastSavedAt: '',
   shareToken: '',
+  shareUrl: '', // 后端生成的局域网分享链接（含 token/api 参数）
   // UI
   layoutPopover: false,
   folderPopover: false,
@@ -104,6 +105,28 @@ export function showToast(message, type = 'info') {
     const idx = toast.items.findIndex((t) => t.id === id)
     if (idx !== -1) toast.items.splice(idx, 1)
   }, 2600)
+}
+
+/** 复制文本到剪贴板：优先 Clipboard API，失败降级隐藏 textarea + execCommand */
+export async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch (_) { /* 非安全上下文/权限拒绝时降级 */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch (_) {
+    return false
+  }
 }
 
 export function setLayout(mode) {
