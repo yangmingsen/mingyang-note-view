@@ -8,6 +8,7 @@ import NoteList from './components/NoteList.vue'
 import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
 import MoveFolderDialog from './components/MoveFolderDialog.vue'
+import GlobalSearchModal from './components/GlobalSearchModal.vue'
 import { api } from './api'
 import { loadSystemConfigs } from './config/systemConfig'
 import { fileCategory } from './utils/fileIcon'
@@ -30,6 +31,21 @@ let saveTimer = null
 
 const menu = reactive({ show: false, x: 0, y: 0, items: [], subIndex: -1, subX: 0, subY: 0 })
 const showProfile = ref(false)
+
+// Ctrl+K 全局搜索：结果只含定位字段，点击后打开对应笔记
+const globalSearch = reactive({ show: false, keyword: '', results: [], loading: false, active: -1, error: '' })
+let globalSearchTimer = null
+const folderNames = computed(() => {
+  const map = {}
+  const walk = (list) => {
+    for (const f of list || []) {
+      map[f.id] = f.name
+      walk(f.children)
+    }
+  }
+  walk(state.folders)
+  return map
+})
 
 // 背景图：解析用户设置 → 写入 CSS 变量，body.with-bg 控制各面板半透明
 const bgUrl = computed(() => (state.user ? userBackground(state.user) : ''))
@@ -133,6 +149,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(saveTimer)
+  clearTimeout(globalSearchTimer)
   stopAutoSync()
   window.removeEventListener('note:unauthorized', onUnauthorized)
   document.removeEventListener('click', closeMenu)
@@ -917,7 +934,118 @@ async function submitDialog() {
   }
 }
 
+// ===== 全局搜索（Ctrl+K） =====
+function openGlobalSearch() {
+  if (!state.token || shareTokenFromUrl.value) return
+  globalSearch.show = true
+  globalSearch.results = []
+  globalSearch.active = -1
+  globalSearch.error = ''
+  globalSearch.loading = false
+}
+
+function closeGlobalSearch() {
+  globalSearch.show = false
+  clearTimeout(globalSearchTimer)
+}
+
+function onGlobalSearchInput(value) {
+  globalSearch.keyword = value
+  clearTimeout(globalSearchTimer)
+  globalSearch.results = []
+  globalSearch.active = -1
+  globalSearch.error = ''
+  const keyword = value.trim()
+  if (!keyword) {
+    globalSearch.loading = false
+    return
+  }
+  globalSearch.loading = true
+  globalSearchTimer = setTimeout(async () => {
+    try {
+      globalSearch.results = await api.globalSearch(keyword, 50)
+    } catch (e) {
+      globalSearch.error = e.message || '搜索失败'
+      globalSearch.results = []
+    } finally {
+      globalSearch.loading = false
+      if (globalSearch.active >= globalSearch.results.length) globalSearch.active = globalSearch.results.length - 1
+    }
+  }, 250)
+}
+
+function moveGlobalActive(delta) {
+  if (!globalSearch.results.length) {
+    if (delta === 0 && globalSearch.results.length) selectGlobalResult(globalSearch.results[0])
+    return
+  }
+  if (delta === 0) {
+    const item = globalSearch.results[globalSearch.active] || globalSearch.results[0]
+    selectGlobalResult(item)
+    return
+  }
+  const len = globalSearch.results.length
+  globalSearch.active = (globalSearch.active + delta + len) % len
+}
+
+function findFolderPath(nodes, id, path = []) {
+  for (const node of nodes || []) {
+    const next = [...path, node.id]
+    if (node.id === id) return next
+    const hit = findFolderPath(node.children, id, next)
+    if (hit) return hit
+  }
+  return null
+}
+
+async function selectGlobalResult(item) {
+  if (!item?.noteId) return
+  await flushSave()
+  closeGlobalSearch()
+  try {
+    const note = await api.getNote(item.noteId)
+    for (const folderId of findFolderPath(state.folders, note.folderId) || []) {
+      if (!state.expandedFolders.includes(folderId)) state.expandedFolders.push(folderId)
+    }
+    if (note.folderId && note.folderId !== '0') {
+      state.view = 'folder'
+      state.folderId = note.folderId
+      state.folderName = folderNames.value[note.folderId] || '文件夹'
+      state.tagId = null
+      state.tagName = ''
+    } else {
+      state.view = 'latest'
+      state.folderId = null
+      state.folderName = ''
+      state.tagId = null
+      state.tagName = ''
+    }
+    state.keyword = ''
+    state.shareToken = ''
+    state.shareUrl = ''
+    await loadNotes()
+    state.currentNote = note
+    state.saveStatus = 'saved'
+  } catch (e) {
+    showToast(e.message || '打开笔记失败', 'error')
+  }
+}
+
 function onKeydown(e) {
+  const key = (e.key || '').toLowerCase()
+  if ((e.ctrlKey || e.metaKey) && key === 'k') {
+    e.preventDefault()
+    if (globalSearch.show) closeGlobalSearch()
+    else openGlobalSearch()
+    return
+  }
+  if (globalSearch.show) {
+    if (key === 'escape') { e.preventDefault(); closeGlobalSearch(); return }
+    // 输入框里的方向键/回车由弹窗组件处理并 stopPropagation，这里只兜底其他焦点场景
+    if (key === 'arrowdown') { e.preventDefault(); moveGlobalActive(1); return }
+    if (key === 'arrowup') { e.preventDefault(); moveGlobalActive(-1); return }
+    if (key === 'enter') { e.preventDefault(); moveGlobalActive(0); return }
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault()
     if (state.currentNote) saveCurrentNote()
@@ -1176,6 +1304,22 @@ async function logout() {
     :exclude-ids="moveDialog.excludeIds"
     @confirm="onMoveConfirm"
     @cancel="moveDialog.show = false"
+  />
+
+  <!-- Ctrl+K 全局搜索 -->
+  <GlobalSearchModal
+    :show="globalSearch.show"
+    :model-value="globalSearch.keyword"
+    :results="globalSearch.results"
+    :loading="globalSearch.loading"
+    :active-index="globalSearch.active"
+    :error="globalSearch.error"
+    :folder-names="folderNames"
+    @update:model-value="onGlobalSearchInput"
+    @close="closeGlobalSearch"
+    @select="selectGlobalResult"
+    @hover="(i) => globalSearch.active = i"
+    @move="moveGlobalActive"
   />
 
   <!-- Toast -->

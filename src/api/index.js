@@ -138,6 +138,11 @@ export const api = {
     const res = await request.put(`/notes/${id}/tags`, { tagIds })
     return res.data
   },
+  // 全局搜索（Lucene）：返回高亮片段，不返回正文
+  async globalSearch(keyword, limit = 50) {
+    const res = await request.get('/search', { params: { q: keyword, limit } })
+    return res.data
+  },
 
   // ===== 标签 =====
   async listTags() {
