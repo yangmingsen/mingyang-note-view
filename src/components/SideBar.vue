@@ -9,7 +9,7 @@ import { api } from '@/api'
 const emit = defineEmits([
   'new-note', 'new-file-note', 'new-folder', 'select-view', 'select-folder', 'select-folder-root', 'select-tag',
   'new-tag', 'delete-tag', 'folder-menu', 'show-menu', 'logout',
-  'open-profile', 'placeholder', 'folders-changed', 'notes-moved',
+  'open-profile', 'placeholder', 'folders-changed', 'notes-moved', 'open-crypto-key',
 ])
 
 const showFolderTree = ref(true)
@@ -60,6 +60,7 @@ function onAvatarClick(ev) {
     { label: '主题模式', icon: 'moon', arrow: true, action: () => emit('placeholder', '主题模式') },
     { label: '账号设置', icon: 'settings', arrow: true, action: () => emit('open-profile') },
     { divider: true },
+    { label: '设置笔记加密秘钥', icon: 'lock', action: () => emit('open-crypto-key') },
     { label: '导入笔记', icon: 'import', action: () => emit('placeholder', '导入笔记') },
     { label: '帮助中心', icon: 'help', action: () => emit('placeholder', '帮助中心') },
     { divider: true },

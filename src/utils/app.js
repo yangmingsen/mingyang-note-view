@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { getToken, apiUrl } from '@/api/request'
+import { getToken, apiUrl, setUnlockTokenProvider } from '@/api/request'
 import defaultAvatar from '@/assets/avatar-default.png'
 
 const LAYOUT_KEY = 'mingyang_note_layout'
@@ -91,10 +91,38 @@ export const state = reactive({
   lastSavedAt: '',
   shareToken: '',
   shareUrl: '', // 后端生成的局域网分享链接（含 token/api 参数）
+  // 阅读密码临时解锁 token：仅内存保存，刷新/退出后需要重新输入
+  unlockTokens: {},
   // UI
   layoutPopover: false,
   folderPopover: false,
 })
+
+// 图片/附件等 <img src> 不能带请求头，apiUrl 用这个 provider 把当前解锁 token 追加到 URL
+setUnlockTokenProvider(() => Object.values(state.unlockTokens).filter(Boolean).join(','))
+
+export function unlockKey(targetType, targetId) {
+  return `${targetType}:${targetId}`
+}
+
+export function saveUnlockToken(targetType, targetId, token) {
+  if (targetType && targetId && token) state.unlockTokens[unlockKey(targetType, targetId)] = token
+}
+
+/** 取出并移除某个目标的解锁 token，返回原文用于通知后端撤销 */
+export function takeUnlockToken(targetType, targetId) {
+  const key = unlockKey(targetType, targetId)
+  const token = state.unlockTokens[key]
+  if (token) delete state.unlockTokens[key]
+  return token || null
+}
+
+/** 清空全部解锁 token，返回被移除的 token 原文 */
+export function clearUnlockTokens() {
+  const tokens = Object.values(state.unlockTokens).filter(Boolean)
+  state.unlockTokens = {}
+  return tokens
+}
 
 export const toast = reactive({ items: [] })
 
@@ -104,7 +132,7 @@ export function showToast(message, type = 'info') {
   setTimeout(() => {
     const idx = toast.items.findIndex((t) => t.id === id)
     if (idx !== -1) toast.items.splice(idx, 1)
-  }, 2600)
+  }, 2000)
 }
 
 /** 复制文本到剪贴板：优先 Clipboard API，失败降级隐藏 textarea + execCommand */

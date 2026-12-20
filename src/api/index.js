@@ -144,6 +144,37 @@ export const api = {
     return res.data
   },
 
+  // ===== 阅读密码 / AES 密钥 =====
+  async encryptTarget(targetType, targetId) {
+    const res = await request.post('/access/encrypt', { targetType, targetId })
+    return res.data
+  },
+  async setReadingPassword(targetType, targetId, password) {
+    const res = await request.post('/access/password', { targetType, targetId, password })
+    return res.data
+  },
+  async cancelReadingPassword(targetType, targetId, password) {
+    const res = await request.delete('/access/password', { data: { targetType, targetId, password } })
+    return res.data
+  },
+  async unlock(targetType, targetId, password) {
+    const res = await request.post('/access/unlock', { targetType, targetId, password })
+    return res.data
+  },
+  async revokeUnlockTokens(tokens) {
+    if (!tokens || !tokens.length) return
+    const res = await request.post('/access/revoke', tokens)
+    return res.data
+  },
+  async cryptoKeyStatus() {
+    const res = await request.get('/access/crypto-key/status')
+    return res.data
+  },
+  async setCryptoKey(oldKey, newKey) {
+    const res = await request.post('/access/crypto-key', { oldKey, newKey })
+    return res.data
+  },
+
   // ===== 标签 =====
   async listTags() {
     const res = await request.get('/tags')

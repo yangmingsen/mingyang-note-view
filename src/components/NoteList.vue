@@ -19,6 +19,8 @@ const localKeyword = ref(state.keyword)
 const selectedFolderId = ref(null)
 watch(() => state.keyword, (v) => { localKeyword.value = v })
 watch(() => [state.view, state.folderId], () => { selectedFolderId.value = null })
+// 选中笔记时清除文件夹的单选高亮，避免「当前选中」同时停在文件夹行和笔记行上
+watch(() => state.currentNote?.id, (id) => { if (id) selectedFolderId.value = null })
 
 let timer = null
 function onSearchInput() {
@@ -296,7 +298,10 @@ async function onExternalDrop(ev) {
         >
           <Icon name="folder" :size="17" class="row-folder-icon" />
           <div class="row-main">
-            <div class="row-title">{{ folder.name }}</div>
+            <div class="row-title">
+              {{ folder.name }}
+              <Icon v-if="folder.isLocked" name="lock" :size="11" class="row-lock" title="已加密" />
+            </div>
             <div class="row-date">{{ formatDate(folder.updateTime) }}</div>
           </div>
         </div>
@@ -323,6 +328,7 @@ async function onExternalDrop(ev) {
             <span class="row-title">{{ note.title || '无标题笔记' }}</span>
             <span v-if="note.starred" class="row-star"><Icon name="star" :size="11" filled /></span>
             <span v-if="note.shared" class="row-shared" title="已分享"><Icon name="share" :size="11" /></span>
+            <span v-if="note.locked || note.isLocked" class="row-lock" title="已加密"><Icon name="lock" :size="11" /></span>
             <button
               v-if="state.view !== 'trash'"
               class="row-more"
@@ -409,8 +415,14 @@ async function onExternalDrop(ev) {
   transition: background 0.12s;
 }
 .row:hover { background: #f8f9fb; }
-.row.active { background: #eaf1ff; }
-.folder-row.selected { background: #eaf1ff; }
+/* 当前选中：加深背景 + 左侧蓝色竖条，普通模式与背景图模式都一眼可辨 */
+.row.active,
+.folder-row.selected {
+  background: #d7e5ff;
+  box-shadow: inset 3px 0 0 var(--primary, #4a7cf7);
+}
+.row.active .row-title,
+.folder-row.selected .row-title { color: #1d4ed8; font-weight: 600; }
 .row.dragging { opacity: 0.42; }
 .folder-row.drop-into {
   outline: 1px dashed var(--primary, #4a7cf7);
@@ -436,10 +448,12 @@ async function onExternalDrop(ev) {
 .row-title { flex: 1; font-size: 13px; font-weight: 500; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-star { color: var(--folder-color); display: inline-flex; }
 .row-shared { color: var(--primary, #4a7cf7); display: inline-flex; }
+.row-lock { color: var(--text-muted, #9aa0a8); display: inline-flex; margin-left: 2px; vertical-align: -1px; }
 .row-more { display: none; color: var(--text-muted); width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 4px; }
 .row:hover .row-more { display: inline-flex; }
 .row:hover .row-star { display: none; }
 .row:hover .row-shared { display: none; }
+.row:hover .row-lock { display: none; }
 .row-more:hover { background: rgba(0, 0, 0, 0.06); color: var(--text-main); }
 .row-date { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
 .row-summary {

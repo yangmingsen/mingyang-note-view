@@ -106,6 +106,7 @@ function dropClass(node) {
         </button>
         <span v-else class="tree-arrow-placeholder"></span>
         <span class="tree-name" :title="node.name">{{ node.name }}</span>
+        <Icon v-if="node.isLocked" name="lock" :size="11" class="tree-lock" title="已加密" />
         <span class="tree-actions" @click.stop>
           <button class="mini-btn" title="新建子文件夹" @click="emit('create-child', node)">
             <Icon name="plus" :size="12" />
@@ -175,6 +176,7 @@ function dropClass(node) {
 .tree-arrow { transition: transform 0.15s; }
 .tree-arrow.open { transform: rotate(90deg); }
 .tree-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.tree-lock { flex: none; color: var(--text-muted, #9aa0a8); margin-right: 2px; }
 .tree-actions { display: none; align-items: center; gap: 1px; }
 .tree-item:hover .tree-actions { display: flex; }
 .mini-btn {

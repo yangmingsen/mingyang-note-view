@@ -9,6 +9,9 @@ import NoteEditor from './components/NoteEditor.vue'
 import ProfileModal from './components/ProfileModal.vue'
 import MoveFolderDialog from './components/MoveFolderDialog.vue'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'
+import UnlockModal from './components/UnlockModal.vue'
+import LockedView from './components/LockedView.vue'
+import CryptoKeyModal from './components/CryptoKeyModal.vue'
 import { api } from './api'
 import { loadSystemConfigs } from './config/systemConfig'
 import { fileCategory } from './utils/fileIcon'
@@ -18,6 +21,7 @@ import { createDefaultSheetContent } from './utils/sheet'
 import { parseShareQuery } from './utils/shareCodec'
 import {
   state, setLayout, showToast, toast, pad, userBackground, applyBgBlur, copyText,
+  saveUnlockToken, takeUnlockToken, clearUnlockTokens,
 } from './utils/app'
 import {
   restoreSnapshot, applySnapshot, beginAutoSync, stopAutoSync, flushLocal,
@@ -31,6 +35,28 @@ let saveTimer = null
 
 const menu = reactive({ show: false, x: 0, y: 0, items: [], subIndex: -1, subX: 0, subY: 0 })
 const showProfile = ref(false)
+const unlockState = reactive({ show: false, targetType: '', targetId: '' })
+// 内容区锁定页：笔记/目录加密后在编辑区直接展示，而非弹窗
+const lockedView = reactive({ show: false, targetType: '', targetId: '', title: '' })
+const cryptoKeyState = reactive({ show: false, hasKey: false })
+
+// 解锁 token 按「一次访问」使用：离开笔记/目录时立即撤销，回来需重新输入阅读密码。
+// 解锁成功后为强制编辑器重载会短暂把 currentNote 置空，此标志避免误撤销刚签发的 token。
+let suppressTokenRelease = false
+
+function releaseUnlockToken(targetType, targetId) {
+  if (suppressTokenRelease || !targetId) return
+  const token = takeUnlockToken(targetType, targetId)
+  if (token) api.revokeUnlockTokens([token]).catch(() => {})
+}
+
+watch(() => state.currentNote?.id, (id, prevId) => {
+  if (prevId && prevId !== id) releaseUnlockToken('note', prevId)
+})
+
+watch(() => state.folderId, (id, prevId) => {
+  if (prevId && prevId !== id) releaseUnlockToken('folder', prevId)
+})
 
 // Ctrl+K 全局搜索：结果只含定位字段，点击后打开对应笔记
 const globalSearch = reactive({ show: false, keyword: '', results: [], loading: false, active: -1, error: '' })
@@ -79,6 +105,8 @@ function resetSessionState() {
   state.currentNote = null
   state.expandedFolders = []
   state.shareToken = ''; state.shareUrl = ''
+  clearUnlockTokens()
+  closeLockedView()
   state.saveStatus = 'saved'
 }
 
@@ -113,6 +141,7 @@ async function refreshCurrentNote() {
 // ===== 启动 =====
 onMounted(async () => {
   window.addEventListener('note:unauthorized', onUnauthorized)
+  window.addEventListener('note:locked', onLockedPrompt)
   document.addEventListener('click', closeMenu)
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('paste', onGlobalPaste)
@@ -152,6 +181,7 @@ onBeforeUnmount(() => {
   clearTimeout(globalSearchTimer)
   stopAutoSync()
   window.removeEventListener('note:unauthorized', onUnauthorized)
+  window.removeEventListener('note:locked', onLockedPrompt)
   document.removeEventListener('click', closeMenu)
   document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('paste', onGlobalPaste)
@@ -162,7 +192,129 @@ function onUnauthorized() {
   state.token = null
   state.notes = []
   state.currentNote = null
+  clearUnlockTokens()
+  closeLockedView()
   showToast('登录已过期，请重新登录', 'error')
+}
+
+// 后端返回 204006 时由 request.js 派发：笔记/目录加密后在内容区展示锁定页
+function onLockedPrompt(event) {
+  const detail = event.detail || {}
+  if (!detail.targetType || !detail.targetId) return
+  openLockedView(detail.targetType, detail.targetId)
+}
+
+// 切换笔记/视图时关闭上一目标遗留的锁定页；若新目标仍加密，后续 204006 会重新打开
+function closeLockedView() {
+  lockedView.show = false
+}
+
+// 打开内容区锁定页（笔记用标题、目录用目录名）
+function openLockedView(targetType, targetId) {
+  lockedView.targetType = targetType
+  lockedView.targetId = targetId
+  if (targetType === 'folder') {
+    lockedView.title = findFolderNameById(targetId) || '文件夹'
+    state.currentNote = null
+  } else {
+    const n = state.notes.find(x => x.id === targetId) || state.currentNote
+    lockedView.title = n?.title || '笔记'
+    // 保留列表中的笔记对象作为当前选中项，让列表高亮停留在被锁定的笔记上。
+    // 列表对象 content 已被置空、summary 为 null，不含正文，不会泄露内容。
+    state.currentNote = n || null
+  }
+  lockedView.show = true
+}
+
+function findFolderNameById(id) {
+  const walk = (list) => {
+    for (const f of list || []) {
+      if (f.id === id) return f.name
+      const hit = walk(f.children)
+      if (hit) return hit
+    }
+    return ''
+  }
+  return walk(state.folders)
+}
+
+async function onUnlockSuccess(result) {
+  saveUnlockToken(result.targetType, result.targetId, result.token)
+  if (result.targetType === 'note') {
+    // NoteEditor 只监听 currentNote.id；解锁前后 id 相同会跳过正文载入。
+    // 先置空再打开，强制编辑器用解密后的正文重新初始化（避免解锁后正文空白）。
+    suppressTokenRelease = true
+    state.currentNote = null
+  }
+  lockedView.show = false
+  unlockState.show = false
+  showToast('解锁成功')
+  try {
+    if (result.targetType === 'folder') {
+      await loadNotes()
+    } else {
+      await openNoteById(result.targetId)
+    }
+  } catch (e) {
+    showToast(e.message || '解锁后加载失败', 'error')
+  } finally {
+    suppressTokenRelease = false
+  }
+}
+
+// 锁定页点「取消阅读密码」：已设密码时需输入密码校验
+async function onLockedCancel(payload) {
+  const type = lockedView.targetType
+  const id = lockedView.targetId
+  if (!payload?.needPassword) {
+    lockedView.show = false
+    await reloadAfterCancel(type, id)
+    return
+  }
+  openDialog({
+    title: '取消阅读密码',
+    label: '请输入当前阅读密码以取消加密',
+    placeholder: '请输入当前阅读密码',
+    onConfirm: async (password) => {
+      await api.cancelReadingPassword(type, id, password)
+      showToast('已取消阅读密码')
+      lockedView.show = false
+      await reloadAfterCancel(type, id)
+    },
+  })
+}
+
+// 取消密码后正文已解密，需要重新打开笔记才能显示内容
+async function reloadAfterCancel(type, id) {
+  if (type === 'folder') {
+    await loadNotes()
+    return
+  }
+  suppressTokenRelease = true
+  state.currentNote = null
+  try {
+    await openNoteById(id)
+  } catch (e) {
+    showToast(e.message || '打开笔记失败', 'error')
+  } finally {
+    suppressTokenRelease = false
+  }
+}
+
+async function openNoteById(id) {
+  state.currentNote = await api.getNote(id)
+  state.shareToken = ''; state.shareUrl = ''
+  state.saveStatus = 'saved'
+}
+
+async function openCryptoKeySetting() {
+  try {
+    const status = await api.cryptoKeyStatus()
+    cryptoKeyState.hasKey = !!status?.hasKey
+    cryptoKeyState.show = true
+  } catch (e) {
+    showToast(e.message || '读取密钥状态失败', 'error')
+  }
 }
 
 watch(() => state.layout, async (mode) => {
@@ -192,7 +344,13 @@ async function loadNotes() {
     if (state.view === 'folder' && state.folderId) params.folderId = state.folderId
     if (state.view === 'tag' && state.tagId) params.tagId = state.tagId
   }
-  state.notes = await api.listNotes(params)
+  try {
+    state.notes = await api.listNotes(params)
+  } catch (e) {
+    // 目录加密未解锁：锁定页已展示，这里只清空列表避免异常
+    if (e?.code === 204006) { state.notes = []; return }
+    throw e
+  }
 }
 async function loadAll() {
   await Promise.all([loadFolders(), loadTags(), loadNotes()])
@@ -225,6 +383,7 @@ async function onAuthSuccess(data) {
 // ===== 视图切换 =====
 async function selectView(view) {
   await flushSave()
+  closeLockedView()
   state.view = view
   state.folderId = null
   state.folderName = ''
@@ -238,6 +397,7 @@ async function selectView(view) {
 
 async function selectFolder(folder) {
   await flushSave()
+  closeLockedView()
   state.view = 'folder'
   state.folderId = folder.id
   state.folderName = folder.name
@@ -252,6 +412,7 @@ async function selectFolder(folder) {
 // 有道云式根目录视图：中间列表展示一级文件夹
 async function selectFolderRoot() {
   await flushSave()
+  closeLockedView()
   state.view = 'folders'
   state.folderId = null
   state.folderName = ''
@@ -266,6 +427,7 @@ async function selectFolderRoot() {
 
 async function selectTag(tag) {
   await flushSave()
+  closeLockedView()
   state.view = 'tag'
   state.tagId = tag.id
   state.tagName = tag.name
@@ -291,12 +453,12 @@ async function onSearch(keyword) {
 // ===== 笔记操作 =====
 async function selectNote(note) {
   await flushSave()
+  closeLockedView()
   try {
-    state.currentNote = await api.getNote(note.id)
-    state.shareToken = ''; state.shareUrl = ''
-    state.saveStatus = 'saved'
+    await openNoteById(note.id)
   } catch (e) {
-    showToast(e.message, 'error')
+    // 204006 已由锁定页展示，不重复弹错误
+    if (e?.code !== 204006) showToast(e.message, 'error')
   }
 }
 
@@ -698,7 +860,43 @@ function folderMenu(ev, folder) {
     { label: '删除', icon: 'trash', danger: true, action: () => deleteFolder(folder) },
     { label: '重命名', icon: 'edit', action: () => renameFolder(folder) },
     { label: '移动到', icon: 'move', action: () => moveFolderDialog(folder) },
+    { divider: true },
+    folder.isLocked
+      ? { label: '取消阅读密码', icon: 'lock', action: () => cancelReadingPassword('folder', folder) }
+      : { label: '阅读密码', icon: 'lock', action: () => setReadingPassword('folder', folder) },
   ])
+}
+
+async function setReadingPassword(targetType, target) {
+  const id = target.id
+  try {
+    // 直接加密，不弹设置密码框；密码在锁定页首次解锁时设置
+    await api.encryptTarget(targetType, id)
+    showToast(targetType === 'folder' ? '文件夹已加密' : '笔记已加密')
+    await Promise.all([loadFolders(), loadNotes()])
+    // 当前正在查看该笔记/目录：内容区立即切换到锁定页
+    if (targetType === 'note' && state.currentNote?.id === id) {
+      openLockedView('note', id)
+    } else if (targetType === 'folder' && state.view === 'folder' && state.folderId === id) {
+      openLockedView('folder', id)
+    }
+  } catch (e) {
+    showToast(e.message || '加密失败', 'error')
+  }
+}
+
+function cancelReadingPassword(targetType, target) {
+  const isFolder = targetType === 'folder'
+  openDialog({
+    title: '取消阅读密码',
+    label: '请输入当前阅读密码以取消加密',
+    placeholder: '请输入当前阅读密码',
+    onConfirm: async (password) => {
+      await api.cancelReadingPassword(targetType, target.id, password)
+      await Promise.all([loadFolders(), loadNotes()])
+      showToast('已取消阅读密码')
+    },
+  })
 }
 
 // 移动文件夹：树形目录选择弹窗（排除自身及后代，避免形成环）
@@ -819,6 +1017,10 @@ function noteMenu(ev, note, folder) {
           await loadNotes()
         } },
       { label: '移动到...', icon: 'move', action: () => moveNoteDialog(note) },
+      { divider: true },
+      note.isLocked
+        ? { label: '取消阅读密码', icon: 'lock', action: () => cancelReadingPassword('note', note) }
+        : { label: '阅读密码', icon: 'lock', action: () => setReadingPassword('note', note) },
     )
     // 分享：只给"能在线显示"的笔记（富文本/Markdown、可预览 file），与后端校验一致
     if (isNoteShareable(note)) {
@@ -1002,6 +1204,7 @@ async function selectGlobalResult(item) {
   if (!item?.noteId) return
   await flushSave()
   closeGlobalSearch()
+  closeLockedView()
   try {
     const note = await api.getNote(item.noteId)
     for (const folderId of findFolderPath(state.folders, note.folderId) || []) {
@@ -1027,7 +1230,8 @@ async function selectGlobalResult(item) {
     state.currentNote = note
     state.saveStatus = 'saved'
   } catch (e) {
-    showToast(e.message || '打开笔记失败', 'error')
+    if (e?.code === 204006) openLockedView('note', item.noteId)
+    else showToast(e.message || '打开笔记失败', 'error')
   }
 }
 
@@ -1176,6 +1380,8 @@ async function logout() {
   state.folders = []
   state.tags = []
   state.currentNote = null
+  clearUnlockTokens()
+  closeLockedView()
   showToast('已退出登录')
 }
 </script>
@@ -1200,6 +1406,7 @@ async function logout() {
       @show-menu="showMenu"
       @logout="logout"
       @open-profile="openProfile"
+      @open-crypto-key="openCryptoKeySetting"
       @placeholder="placeholderMenu"
       @folders-changed="onFoldersChanged"
       @notes-moved="onNotesMoved"
@@ -1222,7 +1429,17 @@ async function logout() {
       @notes-moved="onNotesMoved"
     />
 
+    <LockedView
+      v-if="lockedView.show"
+      :target-type="lockedView.targetType"
+      :target-id="lockedView.targetId"
+      :title="lockedView.title"
+      @unlock="onUnlockSuccess"
+      @cancel="onLockedCancel"
+      @leave="lockedView.show = false"
+    />
     <NoteEditor
+      v-else
       @content-change="onContentChange"
       @file-change="onFileChange"
       @manual-save="saveCurrentNote"
@@ -1320,6 +1537,21 @@ async function logout() {
     @select="selectGlobalResult"
     @hover="(i) => globalSearch.active = i"
     @move="moveGlobalActive"
+  />
+
+  <!-- 阅读密码解锁 / AES 密钥设置 -->
+  <UnlockModal
+    :show="unlockState.show"
+    :target-type="unlockState.targetType"
+    :target-id="unlockState.targetId"
+    @close="unlockState.show = false"
+    @success="onUnlockSuccess"
+  />
+  <CryptoKeyModal
+    :show="cryptoKeyState.show"
+    :has-key="cryptoKeyState.hasKey"
+    @close="cryptoKeyState.show = false"
+    @success="() => { cryptoKeyState.show = false; showToast('加密密钥已更新') }"
   />
 
   <!-- Toast -->

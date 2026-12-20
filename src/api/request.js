@@ -15,6 +15,30 @@ export function setToken(token) {
 // 开发环境 http://api.notev2test.yms.top/api；生产环境 http://api.notev2.yms.top/api
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
+// 解锁 token 提供者：由 utils/app.js 注入，避免 request.js 反向依赖状态模块。
+// 图片/附件等 <img src> 不能携带请求头，apiUrl 会把当前 token 以 query 参数附上。
+let unlockTokenProvider = () => ''
+export function setUnlockTokenProvider(provider) {
+  unlockTokenProvider = typeof provider === 'function' ? provider : () => ''
+}
+function currentUnlockTokens() {
+  try { return unlockTokenProvider() || '' } catch { return '' }
+}
+
+const NEED_UNLOCK = 204006
+
+/** 从请求信息推断需要解锁的目标，供 App.vue 打开对应解锁弹窗 */
+function inferUnlockTarget(config) {
+  const url = config?.url || ''
+  const params = config?.params || {}
+  const noteMatch = url.match(/\/notes\/([^/?]+)/)
+  if (noteMatch) return { targetType: 'note', targetId: decodeURIComponent(noteMatch[1]) }
+  if (url.includes('/notes') && params.folderId) {
+    return { targetType: 'folder', targetId: params.folderId }
+  }
+  return null
+}
+
 /**
  * 把以 / 开头的后端资源路径拼成完整访问地址。
  * 用于 img src / a href / Markdown 图片等不经过 axios baseURL 的场景，
@@ -26,7 +50,10 @@ export function apiUrl(path, baseUrl) {
   if (/^(https?:\/\/|data:|blob:)/i.test(path)) return path
   const base = (baseUrl || API_BASE_URL).replace(/\/$/, '')
   const p = path.startsWith('/') ? path : `/${path}`
-  return `${base}${p}`
+  const url = `${base}${p}`
+  const tokens = currentUnlockTokens()
+  if (!tokens) return url
+  return `${url}${url.includes('?') ? '&' : '?'}unlock=${encodeURIComponent(tokens)}`
 }
 
 // 把正文里相对的文件地址（/api/files/{id}）展开为完整 API 地址，
@@ -76,6 +103,8 @@ request.interceptors.request.use(
   (config) => {
     const token = getToken()
     if (token) config.headers.Authorization = `Bearer ${token}`
+    const unlockTokens = currentUnlockTokens()
+    if (unlockTokens) config.headers['X-Unlock-Token'] = unlockTokens
     return config
   },
   (error) => Promise.reject(error)
@@ -89,7 +118,13 @@ request.interceptors.response.use(
         setToken(null)
         window.dispatchEvent(new CustomEvent('note:unauthorized'))
       }
-      return Promise.reject(new Error(res.msg || '请求失败'))
+      if (res.code === NEED_UNLOCK) {
+        const target = inferUnlockTarget(response.config)
+        window.dispatchEvent(new CustomEvent('note:locked', { detail: target }))
+      }
+      const err = new Error(res.msg || '请求失败')
+      err.code = res.code
+      return Promise.reject(err)
     }
     return res
   },

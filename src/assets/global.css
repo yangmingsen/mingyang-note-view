@@ -52,7 +52,8 @@ body.with-bg {
 }
 body.with-bg .app-shell > .sidebar,
 body.with-bg .app-shell > .note-list,
-body.with-bg .app-shell > .editor-pane.no-note {
+body.with-bg .app-shell > .editor-pane.no-note,
+body.with-bg .app-shell > .locked-view {
   background: var(--bg-panel) !important;
   -webkit-backdrop-filter: blur(var(--bg-blur, 0px));
   backdrop-filter: blur(var(--bg-blur, 0px));
@@ -84,8 +85,16 @@ body.with-bg .note-list .search-box input::placeholder { color: var(--text-muted
 
 /* 背景模式下去掉笔记列表的逐行分隔线，避免看起来像一格一格的表格 */
 body.with-bg .note-list .row { border-bottom-color: transparent; }
-body.with-bg .note-list .row:hover,
-body.with-bg .note-list .row.active { background: rgba(255, 255, 255, 0.4); text-shadow: none; }
+body.with-bg .note-list .row:hover { background: rgba(255, 255, 255, 0.4); text-shadow: none; }
+/* 当前选中（笔记行/文件夹行）：加深蓝底 + 左侧竖条，背景图模式下也能一眼看清 */
+body.with-bg .note-list .row.active,
+body.with-bg .note-list .folder-row.selected {
+  background: rgba(52, 120, 246, 0.26);
+  box-shadow: inset 3px 0 0 var(--primary, #3478f6);
+  text-shadow: none;
+}
+body.with-bg .note-list .row.active .row-title,
+body.with-bg .note-list .folder-row.selected .row-title { color: #123c9a; font-weight: 600; }
 body.with-bg .note-list .list-title-bar { border-bottom-color: rgba(0, 0, 0, 0.05); }
 body.with-bg .note-list .list-footer { border-top-color: rgba(0, 0, 0, 0.05); }
 
