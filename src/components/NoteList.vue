@@ -427,6 +427,7 @@ async function onExternalDrop(ev) {
 .row-note-icon.file-icon-image { color: #9b6dd9; }
 .row-note-icon.file-icon-markdown { color: #4b7bd5; }
 .row-note-icon.file-icon-mindmap { color: #3b82f6; }
+.row-note-icon.file-icon-whiteboard { color: #a855f7; }
 .row-note-icon.file-icon-code { color: #5c826c; }
 .row-note-icon.file-icon-zip { color: #b58b35; }
 .row-main { flex: 1; min-width: 0; }

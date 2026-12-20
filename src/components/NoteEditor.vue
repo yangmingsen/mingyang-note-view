@@ -8,6 +8,7 @@ import ImageViewer from './ImageViewer.vue'
 import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
 import MindMapEditor from './MindMapEditor.vue'
+import WhiteboardEditor from './WhiteboardEditor.vue'
 import ColorPickerPopover from './ColorPickerPopover.vue'
 import { api } from '@/api'
 import { apiUrl, expandApiUrls, collapseApiUrls } from '@/api/request'
@@ -26,6 +27,7 @@ const mdWrapRef = ref(null)
 const titleText = ref('')
 const mdText = ref('') // Markdown 源码
 const mindmapText = ref('') // 脑图 JSON（simple-mind-map 全量数据）
+const whiteboardText = ref('') // 白板 JSON（Excalidraw 场景）
 let loadingNote = false // 切换笔记时不触发自动保存
 const showTagModal = ref(false)
 const showShareModal = ref(false)
@@ -173,6 +175,7 @@ watch(() => currentNote.value?.id, async () => {
   const content = expandApiUrls(currentNote.value?.content || '')
   mdText.value = noteType.value === 'markdown' ? content : ''
   mindmapText.value = noteType.value === 'mindmap' ? (currentNote.value?.content || '') : ''
+  whiteboardText.value = noteType.value === 'whiteboard' ? (currentNote.value?.content || '') : ''
   if (noteType.value === 'rich_text' && editorRef.value) {
     editorRef.value.innerHTML = content
   }
@@ -190,6 +193,11 @@ watch(mdText, () => {
 // 脑图画布数据变化（MindMapEditor 触发 update:modelValue）进入同一条自动保存链路
 watch(mindmapText, () => {
   if (!loadingNote && noteType.value === 'mindmap') onInput()
+})
+
+// 白板场景变化走同一条自动保存链路
+watch(whiteboardText, () => {
+  if (!loadingNote && noteType.value === 'whiteboard') onInput()
 })
 
 function saveSelection() {
@@ -221,7 +229,9 @@ function onInput() {
     ? mdText.value
     : type === 'mindmap'
       ? mindmapText.value
-      : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
+      : type === 'whiteboard'
+        ? whiteboardText.value
+        : type === 'file' ? '' : (editorRef.value?.innerHTML || '')
   // 展示/编辑态是完整 URL，存库前收敛回相对路径，保持正文与 API 域名解耦
   const content = collapseApiUrls(raw)
   emit('content-change', { title: titleText.value, content, noteType: type })
@@ -725,6 +735,13 @@ const shareToken = computed(() => state.shareToken || '')
       <MindMapEditor
         v-else-if="noteType === 'mindmap'"
         v-model="mindmapText"
+        :readonly="false"
+      />
+
+      <!-- 白板笔记：Excalidraw 场景 JSON 随正文一起保存 -->
+      <WhiteboardEditor
+        v-else-if="noteType === 'whiteboard'"
+        v-model="whiteboardText"
         :readonly="false"
       />
 

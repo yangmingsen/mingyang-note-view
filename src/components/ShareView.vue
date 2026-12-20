@@ -8,6 +8,7 @@ import ImageViewer from './ImageViewer.vue'
 import PdfViewer from './PdfViewer.vue'
 import OfficeViewer from './OfficeViewer.vue'
 import MindMapEditor from './MindMapEditor.vue'
+import WhiteboardEditor from './WhiteboardEditor.vue'
 import { api } from '@/api'
 import { createShareRequest, expandApiUrls } from '@/api/request'
 import { formatDate } from '@/utils/app'
@@ -129,6 +130,11 @@ onMounted(async () => {
         <!-- 脑图：只读画布，可缩放/拖动，但不能编辑节点 -->
         <div v-else-if="note.noteType === 'mindmap'" class="share-mindmap">
           <MindMapEditor :model-value="note.content || ''" :readonly="true" />
+        </div>
+
+        <!-- 白板：Excalidraw 只读视图，可缩放/拖动，不能编辑 -->
+        <div v-else-if="note.noteType === 'whiteboard'" class="share-mindmap">
+          <WhiteboardEditor :model-value="note.content || ''" :readonly="true" />
         </div>
 
         <!-- 文件类型：复用编辑器的只读查看器，全部只读、无编辑入口 -->

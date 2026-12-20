@@ -12,6 +12,7 @@ import { api } from './api'
 import { loadSystemConfigs } from './config/systemConfig'
 import { fileCategory } from './utils/fileIcon'
 import { createDefaultMindMapContent } from './utils/mindmap'
+import { createEmptyWhiteboardContent } from './utils/whiteboard'
 import { parseShareQuery } from './utils/shareCodec'
 import {
   state, setLayout, showToast, toast, pad, userBackground, applyBgBlur, copyText,
@@ -346,6 +347,7 @@ function createNoteMenu(ev) {
     { label: '富文本笔记', icon: 'file-text', action: () => createNote('rich_text') },
     { label: 'Markdown 笔记', icon: 'code', action: () => createNote('markdown') },
     { label: '脑图笔记', icon: 'mindmap', action: () => createNote('mindmap') },
+    { label: '白板笔记', icon: 'whiteboard', action: () => createNote('whiteboard') },
     { divider: true },
     { label: '上传文件', icon: 'attachment', action: () => uploadFileNote() },
   ])
@@ -355,11 +357,12 @@ async function createNote(noteType = 'rich_text', targetFolderId = null) {
   await flushSave()
   const folderId = targetFolderId || (state.view === 'folder' ? state.folderId : '0')
   try {
-    const defaultTitles = { markdown: '无标题 Markdown', mindmap: '无标题脑图' }
+    const defaultTitles = { markdown: '无标题 Markdown', mindmap: '无标题脑图', whiteboard: '无标题白板' }
     const note = await api.createNote({
       title: defaultTitles[noteType] || '无标题笔记',
       noteType,
-      content: noteType === 'mindmap' ? createDefaultMindMapContent() : '',
+      content: noteType === 'mindmap' ? createDefaultMindMapContent()
+        : noteType === 'whiteboard' ? createEmptyWhiteboardContent() : '',
       folderId,
     })
     await loadNotes()
@@ -367,7 +370,7 @@ async function createNote(noteType = 'rich_text', targetFolderId = null) {
     state.currentNote = note
     state.shareToken = ''; state.shareUrl = ''
     state.saveStatus = 'saved'
-    const createdTips = { markdown: '已新建 Markdown 笔记', mindmap: '已新建脑图笔记' }
+    const createdTips = { markdown: '已新建 Markdown 笔记', mindmap: '已新建脑图笔记', whiteboard: '已新建白板笔记' }
     showToast(createdTips[noteType] || '已新建笔记')
     await nextTick()
     document.querySelector('.title-input')?.focus()
@@ -512,7 +515,7 @@ function showListMenu(ev) {
     { label: 'Markdown', icon: 'code', action: () => createNote('markdown') },
     { label: '脑图', icon: 'mindmap', action: () => createNote('mindmap') },
     { label: '流程图', icon: 'layout-three', action: () => placeholderMenu('流程图') },
-    { label: '白板', icon: 'edit', action: () => placeholderMenu('白板') },
+    { label: '白板', icon: 'whiteboard', action: () => createNote('whiteboard') },
     { divider: true },
     { label: 'Word转笔记', icon: 'import', action: () => placeholderMenu('Word转笔记') },
     { divider: true },
@@ -668,7 +671,7 @@ function folderMenu(ev, folder) {
         { label: '协同表格', action: () => placeholderMenu('协同表格') },
         { label: '脑图', icon: 'mindmap', action: () => createNote('mindmap', folder.id) },
         { label: '流程图', action: () => placeholderMenu('流程图') },
-        { label: '白板', action: () => placeholderMenu('白板') },
+        { label: '白板', icon: 'whiteboard', action: () => createNote('whiteboard', folder.id) },
         { label: 'Word转笔记', action: () => placeholderMenu('Word转笔记') },
       ],
     },
@@ -821,7 +824,7 @@ function noteMenu(ev, note, folder) {
 // 前端分享可行性判断（与后端 ShareServiceImpl.isShareable 保持一致）
 function isNoteShareable(note) {
   const type = note?.noteType || 'rich_text'
-  if (type === 'rich_text' || type === 'markdown' || type === 'mindmap') return true
+  if (type === 'rich_text' || type === 'markdown' || type === 'mindmap' || type === 'whiteboard') return true
   if (type !== 'file') return false
   const name = note.fileName || note.title || ''
   const ext = name.toLowerCase().split('.').pop()
